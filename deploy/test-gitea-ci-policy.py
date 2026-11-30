@@ -12,10 +12,10 @@ from pathlib import Path
 import re
 import sys
 
-JOBS = {"checks", "browser", "race"}
+JOBS = {"checks", "browser", "race", "container"}
 SHORT = {"ar-helm-canary-short", "homelab"}
 HEAVY = {"ar-helm-canary-heavy", "homelab-heavy"}
-PLACEMENT = {"checks": SHORT, "race": SHORT, "browser": HEAVY}
+PLACEMENT = {"checks": SHORT, "race": SHORT, "browser": HEAVY, "container": {"homelab-heavy"}}
 JOB_KEYS = {"runs-on", "timeout-minutes", "needs", "if", "steps"}
 TOP_KEYS = ["name", "on", "permissions", "concurrency", "env", "jobs"]
 TRIGGERS = ["pull_request", "push", "workflow_dispatch"]
@@ -35,7 +35,11 @@ DEPLOY_REFERENCES = {
     "bash -n deploy/*.sh deploy/helm-deploy-gateway",
     "./deploy/test-deployment-security.sh",
 }
-ARTIFACTS = {"checks": "helm-binary-${{ gitea.sha }}", "browser": "helm-e2e-${{ gitea.sha }}"}
+ARTIFACTS = {
+    "checks": "helm-binary-${{ gitea.sha }}",
+    "browser": "helm-e2e-${{ gitea.sha }}",
+    "container": "helm-image-${{ gitea.sha }}",
+}
 FORBIDDEN = [
     (r"\bsecrets\s*[.\[]", "reads a secret"),
     (r"\bvars\s*[.\[]", "reads a variable"),
@@ -168,12 +172,21 @@ def check_job(name, header, body):
         for needle in ("BROWSER_RESULT: ${{ needs.browser.result }}", 'run: test "$BROWSER_RESULT" = success'):
             if needle not in text:
                 raise PolicyError("race must require browser success")
-    elif set(values) - {"runs-on", "timeout-minutes", "steps"}:
-        raise PolicyError(f"job {name} must not be conditional or depend on other jobs")
     else:
-        if used[:3] != ["actions/checkout", "actions/setup-go", "actions/setup-node"]:
-            raise PolicyError(f"job {name} must start with checkout, setup-go and setup-node")
         text = "\n".join(values["steps"][1])
+        if name == "container":
+            if set(values) != {"runs-on", "timeout-minutes", "needs", "steps"} or values["needs"] != ("checks", []):
+                raise PolicyError("container must depend on checks")
+            if used != ["actions/checkout", None, "ChristopherHX/gitea-upload-artifact"]:
+                raise PolicyError("container must only check out, build and upload")
+            if ("run: ./.gitea/scripts/build-image.sh" not in text
+                    or "HELM_CI_REVISION: ${{ gitea.sha }}" not in text):
+                raise PolicyError("container must build the exact checked-out revision")
+        else:
+            if set(values) - {"runs-on", "timeout-minutes", "steps"}:
+                raise PolicyError(f"job {name} must not be conditional or depend on other jobs")
+            if used[:3] != ["actions/checkout", "actions/setup-go", "actions/setup-node"]:
+                raise PolicyError(f"job {name} must start with checkout, setup-go and setup-node")
         if text.count("ChristopherHX/gitea-upload-artifact@") != 1 \
                 or not re.search(rf"^ +name: {re.escape(ARTIFACTS[name])}$", text, re.MULTILINE) \
                 or "if-no-files-found: error" not in text:

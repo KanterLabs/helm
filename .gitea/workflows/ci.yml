@@ -1,8 +1,8 @@
 name: Helm CI
 
 # Disposable ActionRunners jobs upload evidence to Gitea. Build jobs have no
-# registry or deployment credentials. The canary profiles run the Go and
-# browser checks while the contained Docker runner is being qualified.
+# registry or deployment credentials. The Go and browser checks use the
+# general-purpose profiles and the image job uses the contained Docker runner.
 # Policy: deploy/test-gitea-ci-policy.py.
 
 on:
@@ -132,3 +132,24 @@ jobs:
         env:
           BROWSER_RESULT: ${{ needs.browser.result }}
         run: test "$BROWSER_RESULT" = success
+
+  container:
+    runs-on: homelab-heavy
+    timeout-minutes: 40
+    needs: checks
+    steps:
+      - name: Check out the commit
+        uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, smoke and scan the immutable image
+        env:
+          HELM_CI_REVISION: ${{ gitea.sha }}
+        run: ./.gitea/scripts/build-image.sh
+      - name: Upload the tested image and checksums
+        uses: https://github.com/ChristopherHX/gitea-upload-artifact@9493ce5e9eb6241749e2914efc413aa831a3dc44
+        with:
+          name: helm-image-${{ gitea.sha }}
+          path: ${{ runner.temp }}/helm-container
+          if-no-files-found: error
+          retention-days: ${{ gitea.event_name == 'pull_request' && 3 || 14 }}

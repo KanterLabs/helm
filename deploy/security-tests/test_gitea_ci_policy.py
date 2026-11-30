@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Mutation proofs for the Gitea shadow workflow policy, written before the checker.
 
-Failure inventory: docs/GITEA_CI_SHADOW_FAILURES.md. Each case mutates the
-reviewed `.gitea/workflows/ci.yml` text and runs deploy/test-gitea-ci-policy.py
+Each case mutates the reviewed `.gitea/workflows/ci.yml` text and runs deploy/test-gitea-ci-policy.py
 on the result. Reviewed text and the cutover relabel must be accepted; every
 secret, variable, environment, registry, deploy, unpinned or unreviewed action,
 credential-persisting checkout, job, label, trigger and placement change must
@@ -119,7 +118,12 @@ def cases_for(source):
                                         "          persist-credentials: false\n          token: abc\n"),
         "unguarded-extra-checkout": add_step(source, "race", uses_step(f"{CHECKOUT} # v7.0.1")),
         # Job set and placement.
-        "container-job": source + "\n  container:\n    runs-on: ar-helm-canary-heavy\n    timeout-minutes: 40\n    steps: []\n",
+        "duplicate-container-job": source + "\n  container:\n    runs-on: homelab-heavy\n    timeout-minutes: 40\n    steps: []\n",
+        "container-on-generic-runner": replace_once(source, "  container:\n    runs-on: homelab-heavy\n",
+                                                     "  container:\n    runs-on: ar-helm-canary-heavy\n"),
+        "container-without-checks": replace_once(source, "    needs: checks\n", ""),
+        "container-without-build": replace_once(source, "        run: ./.gitea/scripts/build-image.sh\n", "        run: true\n"),
+        "container-artifact-renamed": replace_once(source, "name: helm-image-${{ gitea.sha }}", "name: helm-image"),
         "beta-deploy-job": source + "\n  beta_deploy:\n    runs-on: ar-helm-canary-short\n    timeout-minutes: 40\n    steps: []\n",
         "deploy-job": source + "\n  deploy:\n    runs-on: ar-helm-canary-short\n    timeout-minutes: 40\n    steps: []\n",
         "quoted-unknown-job": source + "\n  'unreviewed':\n    runs-on: ar-helm-canary-short\n    steps: []\n",
