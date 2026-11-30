@@ -1,7 +1,6 @@
 # Gitea workflow discovery
 
-Gitea uses the first workflow directory that exists on a branch. Keep this
-directory tracked even when it contains only this README. It prevents Gitea from
-discovering Helm's GitHub CI and deployment workflows in `.github/workflows`.
-
-Branches that carry the Helm shadow workflow put its YAML in this directory.
+Gitea runs Helm's CI from [`ci.yml`](ci.yml). Gitea uses the first workflow
+directory it finds, so keeping this directory on a branch prevents fallback to
+the legacy workflows in `.github/workflows`. The workflow uses the shared
+browser test action and uploads its evidence to the Gitea run.
