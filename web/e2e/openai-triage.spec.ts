@@ -85,16 +85,34 @@ test('connect, review and apply triage through the real Helm server', async ({ b
   async function start() {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
       !/^(HELM_|ROADMAP_|OPENAI_|CODEX_)/.test(key)));
-    child = spawn(binary!, [], {
+    const server = spawn(binary!, [], {
       cwd: dir,
-      stdio: 'ignore',
+      stdio: ['ignore', 'ignore', 'pipe'],
       env: {
-        ...env, HELM_ADDR: new URL(origin).host, HELM_DB: join(dir, 'db.sqlite'),
+        ...env, GOMAXPROCS: process.env.HELM_E2E_SERVER_GOMAXPROCS ?? '2',
+        HELM_ADDR: new URL(origin).host, HELM_DB: join(dir, 'db.sqlite'),
         HELM_AUTH_MODE: 'local', HELM_PUBLIC_ORIGIN: origin, HELM_SECURE_COOKIES: 'false',
         HELM_DEMO_SEED: 'false', HELM_OPENAI_DECISIONS_TEST_ORIGIN: providerOrigin
       }
     });
-    await expect.poll(async () => fetch(`${origin}/readyz`).then((r) => r.ok).catch(() => false)).toBe(true);
+    child = server;
+    let startupLog = '';
+    let spawnFailure: Error | undefined;
+    server.once('error', (error) => { spawnFailure = error; });
+    server.stderr.on('data', (chunk: Buffer) => { startupLog = (startupLog + chunk.toString()).slice(-4096); });
+    try {
+      await expect.poll(async () => {
+        if (spawnFailure) throw spawnFailure;
+        if (server.exitCode !== null || server.signalCode !== null) {
+          throw new Error(`Triage fixture stopped at startup (${server.exitCode ?? server.signalCode})`);
+        }
+        const ready = await fetch(`${origin}/readyz`, { signal: AbortSignal.timeout(2_000) }).catch(() => null);
+        return ready?.status ?? 'unreachable';
+      }, { timeout: 30_000 }).toBe(200);
+    } catch (error) {
+      await info.attach('triage fixture startup', { body: startupLog, contentType: 'text/plain' });
+      throw error;
+    }
   }
   async function context() {
     const value = await browser.newContext({ baseURL: origin, viewport: { width: 390, height: 844 } });
