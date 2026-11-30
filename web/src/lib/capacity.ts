@@ -27,5 +27,5 @@ export function capacityRefusal(error: { code: string; details?: Record<string, 
   const existing = Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string').join(', ') : '';
   return existing
     ? `This agent already owns active work on ${existing}. Finish or hand off that work before starting another task.`
-    : 'This agent already owns active work. Finish or hand off that work before starting another task.';
+    : 'This agent already owns active work in this project. Finish or hand off that work before starting another task.';
 }

@@ -2,8 +2,9 @@
 
 On supporting Helm servers, `start` and `resume` each admit one task in a
 single server mutation. The mutation checks task eligibility, the project's
-Active capacity, and whether the agent already owns active work. An agent
-can have one active assignment across projects. Follow a denial's guidance
+Active capacity, and whether the agent already owns active work in that
+project. An agent can have one active assignment per project. Use a separate
+work session for each assignment. Follow a denial's guidance
 before retrying. A denied `start` leaves no task to clean up.
 
 ## Find and admit work

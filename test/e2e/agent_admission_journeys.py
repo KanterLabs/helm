@@ -1,6 +1,5 @@
 """Real HTTP admission scenarios over isolated, synthetic Helm projects."""
 from concurrent.futures import ThreadPoolExecutor
-import json
 from threading import Barrier
 
 from agent_admission_fixture import operation
@@ -91,33 +90,47 @@ def cross_project_claim(world, candidate, _baseline):
     with world.server(candidate):
         private = world.project('PRIVATEFIXTURE')
         target = world.project('DESTINATION')
-        agent = world.agent('Cross-project fixture agent', [private, target])
-        full_token = world.token(agent, [private, target])
+        third = world.project('THIRD')
+        agent = world.agent('Cross-project fixture agent', [private, target, third])
+        full_token = world.token(agent, [private, target, third])
         target_token = world.token(agent, [target])
-        no_read_token = world.token(agent, [private, target], scopes=['tasks:write', 'tasks:claim'])
-        task, body = start(world, private, full_token, 'Synthetic private work title')
-        before = world.snapshot(target)
+        no_read_token = world.token(agent, [target], scopes=['tasks:write', 'tasks:claim'])
+        private_task, private_body = start(world, private, full_token, 'Synthetic private work title')
+        private_before = world.snapshot(private)
 
-        target_body = request_body(title='Synthetic second project work')
-        visible = world.admit(target, full_token, target_body)
+        ready = world.task(target, 'Synthetic second project work', column_id=world.column(target, 'ready'))
+        eligibility = world.call('GET', '/projects/DESTINATION/agent-work/eligibility', token=target_token)
+        suggestions = eligibility.expect(200)['data']['tasks']
+        assert [item['key'] for item in suggestions] == [ready['key']], 'second project lost its eligible card'
+        body = request_body(task_key=ready['key'])
+        resumed = admitted(world.admit(target, target_token, body), body, 'resumed')
+        assert resumed['claimed_by'] == private_task['claimed_by'], 'projects used different agent identities'
+        assert world.snapshot(private) == private_before, 'second project admission changed the original claim'
+
+        same_session = dict(request_body(title='Synthetic session reuse'), session_id=private_body['session_id'])
+        world.admit(third, full_token, same_session).expect(409, 'agent_session_in_use')
+        third_task, _ = start(world, third, full_token, 'Synthetic third project work')
+        assert third_task['claimed_by'] == private_task['claimed_by']
+
+        target_before = world.snapshot(target)
+        second = request_body(title='Synthetic second task in the same project')
+        visible = world.admit(target, full_token, second)
         visible.expect(409, 'agent_already_active')
-        assert visible.details.get('task_keys') == [task['key']], 'visible conflict omitted the active task key'
-        scoped = world.admit(target, target_token, target_body)
-        scoped.expect(409, 'agent_already_active')
-        no_read = world.admit(target, no_read_token, target_body)
-        no_read.expect(409, 'agent_already_active')
-        private_fields = (private['id'], private['key'], task['id'], task['key'], task['title'], body['session_id'])
-        for redacted in (scoped, no_read):
-            assert not redacted.details.get('task_keys'), 'restricted conflict returned task keys'
-            serialized = json.dumps(redacted.body)
-            assert all(field not in serialized for field in private_fields), 'restricted conflict revealed private work'
-        assert world.snapshot(target) == before, 'second-project refusal changed target project data'
-        world.have_capacity(private, 1)
-        world.have_capacity(target, 0)
-        return {'visible_conflict': visible.code, 'scoped_conflict': scoped.code,
-                'visible_conflict_keys': 1, 'scoped_conflict_keys': 0, 'no_read_conflict_keys': 0,
-                'destination_active': 0, 'private_values_redacted': True}
-
+        assert visible.details.get('task_keys') == [resumed['key']], 'conflict listed work outside the project'
+        eligibility = world.call('GET', '/projects/DESTINATION/agent-work/eligibility', token=target_token)
+        eligibility.expect(409, 'agent_already_active')
+        assert eligibility.details.get('task_keys') == [resumed['key']], 'eligibility did not name the same-project blocker'
+        redacted = world.admit(target, no_read_token, second)
+        redacted.expect(409, 'agent_already_active')
+        assert not redacted.details, 'write-only conflict returned task details'
+        assert world.snapshot(target) == target_before, 'same-project refusal changed project data'
+        for project in (private, target, third):
+            world.have_capacity(project, 1)
+        return {'cross_project_resume_status': 200, 'cross_project_start_status': 200,
+                'active_counts': [1, 1, 1], 'same_project_conflict': visible.code,
+                'same_project_conflict_keys': 1, 'write_only_conflict_keys': 0,
+                'session_reuse_refused': True, 'original_claim_preserved': True,
+                'refusal_preserved_project_rows': True}
 
 def recover_stale_at_capacity(world, candidate, _baseline):
     with world.server(candidate):

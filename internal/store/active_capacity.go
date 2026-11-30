@@ -60,21 +60,21 @@ func checkProjectActiveTaskDelta(projectID string, count, added int) error {
 	}
 }
 
-// checkAgentActiveTaskTx checks the authenticated agent across projects. A
-// human actor has no agent-specific lease limit. The target is excluded so a
+// checkAgentActiveTaskTx checks the authenticated agent in the given project.
+// A human actor has no agent-specific lease limit. The target is excluded so a
 // single card can be resumed or taken over without counting twice.
-func checkAgentActiveTaskTx(ctx context.Context, tx dependencySQL, actorID, taskID string) error {
+func checkAgentActiveTaskTx(ctx context.Context, tx dependencySQL, projectID, actorID, taskID string) error {
 	var alreadyActive bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM actors a
 		JOIN tasks t ON t.claimed_by=a.id
 		JOIN columns c ON c.id=t.column_id
 		JOIN projects p ON p.id=t.project_id
-		WHERE a.id=? AND a.kind='agent' AND t.id<>?
+		WHERE p.id=? AND a.id=? AND a.kind='agent' AND t.id<>?
 		  AND p.archived_at IS NULL
 		  AND julianday(t.claim_expires_at)>julianday('now')
 		  AND `+activeCardPredicate+`
-	)`, actorID, taskID).Scan(&alreadyActive)
+	)`, projectID, actorID, taskID).Scan(&alreadyActive)
 	if err != nil {
 		return err
 	}
@@ -85,10 +85,9 @@ func checkAgentAlreadyActive(alreadyActive bool) error {
 	if !alreadyActive {
 		return nil
 	}
-	// The other active task can be in a project the caller cannot read.
 	return &Error{
 		Kind:    errors.Join(ErrAgentAlreadyActive, ErrConflict),
-		Message: "agent already has an active task",
+		Message: "agent already has an active task in this project",
 	}
 }
 
@@ -130,7 +129,7 @@ func checkTaskEnteringActiveTx(ctx context.Context, tx dependencySQL, taskID, pr
 	if owner == "" {
 		return nil
 	}
-	return checkAgentActiveTaskTx(ctx, tx, owner, taskID)
+	return checkAgentActiveTaskTx(ctx, tx, projectID, owner, taskID)
 }
 
 // checkColumnEnteringActiveTx checks the entire column as one delta after
@@ -150,7 +149,7 @@ func checkColumnEnteringActiveTx(ctx context.Context, tx dependencySQL, projectI
 }
 
 // checkUnarchivedProjectAgentClaimsTx prevents reactivating a live lease
-// while its agent owns a different Active card elsewhere.
+// when the same agent has multiple live Active claims in the project.
 func checkUnarchivedProjectAgentClaimsTx(ctx context.Context, tx dependencySQL, projectID string) error {
 	return checkActiveAgentClaimConflictsTx(ctx, tx, projectID, "")
 }
@@ -168,7 +167,7 @@ func checkActiveAgentClaimConflictsTx(ctx context.Context, tx dependencySQL, pro
 		  AND EXISTS (
 			SELECT 1 FROM tasks t JOIN columns c ON c.id=t.column_id
 			JOIN projects p ON p.id=t.project_id
-			WHERE t.claimed_by=entrant.claimed_by AND t.id<>entrant.id
+			WHERE t.project_id=entrant.project_id AND t.claimed_by=entrant.claimed_by AND t.id<>entrant.id
 			  AND p.archived_at IS NULL
 			  AND julianday(t.claim_expires_at)>julianday('now')
 			  AND `+activeCardPredicate+`
