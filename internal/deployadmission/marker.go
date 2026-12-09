@@ -78,11 +78,21 @@ func parseMarker(body []byte) (marker, error) {
 		(m.Role != "candidate" && m.Role != "recovery") || !lowerHex(m.ReleaseSHA, 40) {
 		return bad()
 	}
-	const prefix = "ghcr.io/kanterlabs/helm@sha256:"
-	if !strings.HasPrefix(m.Image, prefix) || !lowerHex(strings.TrimPrefix(m.Image, prefix), 64) {
+	if !helmImage(m.Image) {
 		return bad()
 	}
 	return m, nil
+}
+
+// helmImage accepts an immutable Helm digest from GHCR or from the Gitea
+// registry that the automatic deploy publishes to.
+func helmImage(image string) bool {
+	for _, prefix := range []string{"ghcr.io/kanterlabs/helm@sha256:", "gitea.home.shanekanterman.dev/kanterlabs/helm@sha256:"} {
+		if strings.HasPrefix(image, prefix) && lowerHex(strings.TrimPrefix(image, prefix), 64) {
+			return true
+		}
+	}
+	return false
 }
 
 func markerField(key string) bool {

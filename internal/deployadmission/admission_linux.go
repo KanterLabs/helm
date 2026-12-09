@@ -16,7 +16,6 @@ type runtimeChecks struct {
 	credentials             func() (processCredentials, error)
 	stat                    func(int) (unix.Stat_t, error)
 	readOnly                func(int) (bool, error)
-	executableHash          func() (string, error)
 	afterLock               func()
 }
 
@@ -24,8 +23,7 @@ type runtimeChecks struct {
 // If protected data exists, every authority and process check must succeed.
 func Acquire() (*Lease, error) {
 	return acquire(runtimeChecks{dataPath: protectedData, authorityPath: authorityDir,
-		credentials: currentCredentials, stat: descriptorStat, readOnly: filesystemReadOnly,
-		executableHash: runningExecutableHash})
+		credentials: currentCredentials, stat: descriptorStat, readOnly: filesystemReadOnly})
 }
 
 func acquire(c runtimeChecks) (*Lease, error) {
@@ -111,10 +109,10 @@ func acquire(c runtimeChecks) (*Lease, error) {
 	if m.DataDevice != uint64(ds.Dev) || m.DataInode != ds.Ino || m.LockDevice != uint64(ls.Dev) || m.LockInode != ls.Ino {
 		return nil, denied("marker identity")
 	}
-	hash, err := c.executableHash()
-	if err != nil || m.BinarySHA256 != hash {
-		return nil, denied("executable identity")
-	}
+	// The running executable is deliberately not pinned to the marker's
+	// binary_sha256: releases are gated by Gitea CI and deployed
+	// automatically (docs/GITEA_AUTODEPLOY_FAILURES.md, row D15). The field
+	// stays in the marker format so operator-written markers remain valid.
 	if !sameLock(c, authority, ls) {
 		return nil, denied("lock identity")
 	}

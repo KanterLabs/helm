@@ -64,6 +64,28 @@ func TestMarkerContract(t *testing.T) {
 			}
 		})
 	}
+	// Gitea-built images are published to the Gitea registry; a marker may
+	// record either Helm registry, never another repository.
+	for _, image := range []string{
+		"ghcr.io/kanterlabs/helm@sha256:" + strings.Repeat("a", 64),
+		"gitea.home.shanekanterman.dev/kanterlabs/helm@sha256:" + strings.Repeat("a", 64),
+	} {
+		m := validMarker()
+		m.Image = image
+		if _, err := parseMarker(markerJSON(t, m)); err != nil {
+			t.Fatalf("rejected Helm image %s: %v", image, err)
+		}
+	}
+	for _, image := range []string{
+		"gitea.home.shanekanterman.dev/kanterlabs/other@sha256:" + strings.Repeat("a", 64),
+		"gitea.home.shanekanterman.dev/kanterlabs/helm:latest",
+	} {
+		m := validMarker()
+		m.Image = image
+		if _, err := parseMarker(markerJSON(t, m)); err == nil {
+			t.Fatalf("accepted foreign or mutable image %s", image)
+		}
+	}
 	for _, lane := range []string{"beta", "production"} {
 		for _, role := range []string{"candidate", "recovery"} {
 			m := validMarker()

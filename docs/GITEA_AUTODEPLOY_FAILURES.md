@@ -48,3 +48,4 @@ writes or lowers it. Gitea's `checks`, `browser`, `race` and `container` jobs
 | D12 | Recovery also fails | Stop the service (fail closed) and record `failed-recovery-failed`. |
 | D13 | Coolify API error, timeout, redirect, invalid or oversized JSON | Treated as a failure of the current stage; redirects are never followed. |
 | D14 | Stop prunes the previous image | Stop always uses `docker_cleanup=false` so recovery can start it. |
+| D15 | A CI-built binary differs from the binary hash an operator recorded in the lane's admission marker | Boot admission no longer pins the executable (`internal/deployadmission`); data/lock identity, uid 70541 without capabilities, NoNewPrivs, the read-only root-owned authority, the single-writer lock, floor 41 and lane still gate startup. Existing markers stay valid. |
