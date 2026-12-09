@@ -47,7 +47,6 @@ func fixture(t *testing.T) (runtimeChecks, marker) {
 		return s, err
 	}
 	c.readOnly = func(int) (bool, error) { return true, nil }
-	c.executableHash = func() (string, error) { return strings.Repeat("b", 64), nil }
 	m := validMarker()
 	var ds, ls unix.Stat_t
 	if err := unix.Stat(c.dataPath, &ds); err != nil {
@@ -133,12 +132,6 @@ func TestProtectedFailures(t *testing.T) {
 		},
 		"data identity": func(t *testing.T, c *runtimeChecks, m *marker) { m.DataInode++; writeFixtureMarker(t, *c, *m) },
 		"lock identity": func(t *testing.T, c *runtimeChecks, m *marker) { m.LockInode++; writeFixtureMarker(t, *c, *m) },
-		"hash mismatch": func(t *testing.T, c *runtimeChecks, m *marker) {
-			c.executableHash = func() (string, error) { return strings.Repeat("e", 64), nil }
-		},
-		"hash unavailable": func(t *testing.T, c *runtimeChecks, m *marker) {
-			c.executableHash = func() (string, error) { return "", errors.New("secret path") }
-		},
 		"authority writable": func(t *testing.T, c *runtimeChecks, m *marker) {
 			c.readOnly = func(int) (bool, error) { return false, nil }
 		},
@@ -275,4 +268,22 @@ func TestProcessCredentialFailures(t *testing.T) {
 			t.Fatal("accepted unavailable credentials")
 		}
 	})
+}
+
+// Releases are gated by Gitea CI and deployed automatically
+// (docs/GITEA_AUTODEPLOY_FAILURES.md, row D15): admission no longer pins the
+// running executable. A binary whose hash differs from the marker's
+// binary_sha256 is admitted when every data, lock, process and authority
+// check passes, so existing operator-written markers stay valid.
+func TestAdmitsCIBuiltBinaryWithoutExecutablePin(t *testing.T) {
+	c, m := fixture(t)
+	m.BinarySHA256 = strings.Repeat("e", 64)
+	writeFixtureMarker(t, c, m)
+	l, err := acquire(c)
+	if err != nil {
+		t.Fatalf("a CI-built binary must be admitted by an unchanged marker: %v", err)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
