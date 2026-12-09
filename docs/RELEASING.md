@@ -1,9 +1,9 @@
 # Preparing a Helm production release
 
 > **Deploys are automatic on Gitea.** A push to `beta` deploys private beta
-> and a merge to `main` deploys production, through
-> [`.gitea/workflows/deploy.yml`](../.gitea/workflows/deploy.yml) once that
-> revision's `ci.yml` checks pass. No watcher or deployer VM is involved, and
+> and a merge to `main` deploys production, through the final `deploy` job of
+> [`.gitea/workflows/ci.yml`](../.gitea/workflows/ci.yml) once that
+> revision's other CI jobs pass. No watcher or deployer VM is involved, and
 > a failed deploy restores the previous release. GitHub Actions no longer
 > deploys; steps below that mention GitHub CI or deployments describe the
 > retired path. Failure contract:
