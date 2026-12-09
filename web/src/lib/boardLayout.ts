@@ -51,8 +51,9 @@ function trailingSpace(node: HTMLElement) {
 }
 
 /** Keep columns aligned at one height that fits the viewport, so the page does not scroll. */
-export function boardCardHeight(node: HTMLElement) {
+export function boardCardHeight(node: HTMLElement, { fillViewport = false } = {}) {
   let frame = 0;
+  const content = node.closest('.content');
   const measure = () => {
     frame = 0;
     const natural: number[] = [];
@@ -62,12 +63,13 @@ export function boardCardHeight(node: HTMLElement) {
       const body = column.querySelector<HTMLElement>('.column-cards');
       if (!body) continue;
       gutter = Math.max(gutter, body.offsetWidth - body.clientWidth);
-      natural.push(naturalColumnHeight(column, body));
+      if (!fillViewport) natural.push(naturalColumnHeight(column, body));
       top = Math.min(top, column.getBoundingClientRect().top + window.scrollY);
     }
-    if (!natural.length) return;
+    if (!Number.isFinite(top)) return;
     const available = window.innerHeight - top - trailingSpace(node);
-    const value = `${boardColumnHeight(natural, available)}px`;
+    const height = fillViewport ? Math.floor(Math.max(available, minBoardColumnHeight)) : boardColumnHeight(natural, available);
+    const value = `${height}px`;
     if (node.style.getPropertyValue('--board-column-height') !== value) {
       node.style.setProperty('--board-column-height', value);
     }
@@ -84,19 +86,27 @@ export function boardCardHeight(node: HTMLElement) {
   const observeLayout = () => {
     resize.disconnect();
     resize.observe(node);
-    // Alerts or toolbar wrapping above the board move it without resizing it.
-    const content = node.closest('.content');
-    if (content) resize.observe(content);
+    // A banner or wrapping toolbar can move the board while the shell keeps
+    // the same height.
+    if (content) {
+      resize.observe(content);
+      for (const child of content.children) {
+        if (!child.contains(node)) resize.observe(child);
+      }
+    }
     for (const column of node.querySelectorAll<HTMLElement>(':scope > .board-column')) {
       for (const child of column.children) {
         if (!child.classList.contains('column-cards')) resize.observe(child);
       }
-      for (const child of column.querySelectorAll(':scope > .column-cards > *')) resize.observe(child);
+      if (!fillViewport) {
+        for (const child of column.querySelectorAll(':scope > .column-cards > *')) resize.observe(child);
+      }
     }
     schedule();
   };
   const mutations = new MutationObserver(observeLayout);
   mutations.observe(node, { childList: true, subtree: true });
+  if (content) mutations.observe(content, { childList: true });
   observeLayout();
   measure();
   window.addEventListener('resize', schedule);

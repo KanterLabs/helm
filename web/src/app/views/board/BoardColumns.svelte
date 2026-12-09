@@ -10,7 +10,7 @@
   import AgentPulse from '../../../lib/components/AgentPulse.svelte';
   import BoardCardActions from '../../../lib/components/BoardCardActions.svelte';
   import BoardOverflowNavigation from '../../../lib/components/BoardOverflowNavigation.svelte';
-  import type { BoardOverflowDirection, BoardOverflowState } from '../../../lib/boardOverflowNavigation';
+  import { prefersReducedMotion, type BoardOverflowDirection, type BoardOverflowState } from '../../../lib/boardOverflowNavigation';
   import TaskDependencyStatus from '../../../lib/components/TaskDependencyStatus.svelte';
   import { dependencyBlocked } from '../../../lib/dependencies';
   import { hierarchyBadgeLabel } from '../../../lib/hierarchy';
@@ -40,20 +40,16 @@
   // One column is always focused on wider screens ('' on phones): it grows into a card grid and the rest narrow.
   const focusId = $derived(focusedColumnId(boardProject.id, board.sortedColumns));
 
-  // The clicked header button disappears once its column is focused, so keyboard
-  // focus moves to the column heading; after the width change settles, the
-  // grown column is scrolled fully into view.
-  const columnElement = (columnId: string) => document.querySelector<HTMLElement>(`section.board > .board-column[data-column-id="${CSS.escape(columnId)}"]`);
-  // Scroll the board sideways only (never the page) so the column fits, left edge first.
-  function revealColumn(column: HTMLElement | null, behavior: ScrollBehavior) {
-    const boardElement = column?.parentElement;
-    if (!column || !boardElement) return;
-    const view = boardElement.getBoundingClientRect();
+  let scroller = $state<HTMLElement>();
+
+  function revealFocusedColumn(behavior: ScrollBehavior, moveKeyboardFocus = false) {
+    const column = scroller?.querySelector<HTMLElement>(':scope > .board-column.focused');
+    if (!scroller || !column) return;
+    const view = scroller.getBoundingClientRect();
     const box = column.getBoundingClientRect();
-    let left = boardElement.scrollLeft;
-    if (box.right > view.right) left += box.right - view.right;
-    if (box.left - (left - boardElement.scrollLeft) < view.left) left = boardElement.scrollLeft + box.left - view.left;
-    if (Math.abs(left - boardElement.scrollLeft) > 1) boardElement.scrollTo({ left, behavior });
+    const left = scroller.scrollLeft + box.left - view.left;
+    scroller.scrollTo({ left, behavior });
+    if (moveKeyboardFocus) column.querySelector('h2')?.focus({ preventScroll: true });
   }
 
   // When a project's board first renders, bring its focused column (In progress
@@ -61,20 +57,20 @@
   let revealedProject = '';
   $effect(() => {
     const projectId = boardProject.id;
-    if (!focusId || board.boardLoading || projectId === revealedProject) return;
+    if (!scroller || !focusId || board.boardLoading || projectId === revealedProject) return;
     revealedProject = projectId;
-    const columnId = focusId;
-    void tick().then(() => revealColumn(columnElement(columnId), 'auto'));
+    revealFocusedColumn('auto');
   });
 
-  function focusColumn(columnId: string) {
-    setFocusedColumn(boardProject.id, columnId);
-    void tick().then(() => {
-      const column = columnElement(columnId);
-      column?.querySelector<HTMLElement>('.column-name h2')?.focus({ preventScroll: true });
-      const settle = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 320;
-      window.setTimeout(() => revealColumn(column, settle ? 'smooth' : 'auto'), settle);
-    });
+  async function focusColumn(columnId: string) {
+    const projectId = boardProject.id;
+    setFocusedColumn(projectId, columnId);
+    await tick();
+    // The header button disappears after selection. Move focus to the heading
+    // while scrolling only the board's horizontal axis.
+    if (boardProject.id === projectId && focusId === columnId) {
+      revealFocusedColumn(prefersReducedMotion() ? 'auto' : 'smooth', true);
+    }
   }
 </script>
 
@@ -84,7 +80,7 @@
   <div class="empty-state board-empty"><div class="empty-icon">◇</div><h2>Your board is almost ready</h2><p>Columns will appear here once this project has been initialized.</p><button class="button primary" type="button" on:click={() => loadBoard()}>Refresh board</button></div>
 {:else}
   <BoardOverflowNavigation label={`${boardProject.name} board columns`} onChange={onOverflow}>
-  <section class="board" class:focus-mode={Boolean(focusId)} data-board-overflow-scroll use:boardCardHeight aria-label={`${boardProject.name} board`}>
+  <section class="board" class:focus-mode={Boolean(focusId)} data-board-overflow-scroll bind:this={scroller} use:boardCardHeight={{ fillViewport: true }} aria-label={`${boardProject.name} board`}>
     {#each board.sortedColumns as column (column.id)}
     {@const orderingGate = makeBoardOrderingGate({
       criteriaTransition: board.boardCriteriaTransition,

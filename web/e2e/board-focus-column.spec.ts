@@ -16,11 +16,14 @@ const headers = () => ({ Origin: origin, 'Idempotency-Key': crypto.randomUUID() 
 
 const column = (page: Page, name: string) => page.locator('section.board > .board-column').filter({ has: page.getByRole('heading', { name, exact: true }) });
 const focusedClass = /(^|\s)focused(\s|$)/;
-// The focused column must sit fully inside the horizontally scrolling board.
-const insideBoard = (locator: Locator) => locator.evaluate((element) => {
-  const board = element.closest('section.board')!.getBoundingClientRect();
+// A focused column starts the visible board where the scroll range allows it.
+const focusScrollDistance = (locator: Locator) => locator.evaluate((element) => {
+  const board = element.closest<HTMLElement>('section.board')!;
   const box = element.getBoundingClientRect();
-  return box.left >= board.left - 1 && box.right <= board.right + 1;
+  const view = board.getBoundingClientRect();
+  const start = board.scrollLeft + box.left - view.left;
+  const target = Math.min(board.scrollWidth - board.clientWidth, Math.max(0, start));
+  return Math.abs(board.scrollLeft - target);
 });
 const width = async (locator: Locator) => (await locator.boundingBox())!.width;
 
@@ -57,7 +60,7 @@ test('one board column is always focused, In progress by default', async ({ page
   await expect(ready.getByRole('button', { name: 'Focus Ready column' })).toBeVisible();
   await expect(page.getByRole('button', { name: /show all columns/i })).toHaveCount(0);
   await expect.poll(async () => await width(active) / await width(ready)).toBeGreaterThan(1.8);
-  await expect.poll(() => insideBoard(active)).toBe(true);
+  await expect.poll(() => focusScrollDistance(active)).toBeLessThanOrEqual(1);
   await expect(active.locator('.task-card')).toHaveCount(3);
   // Unfocused columns keep full cards with their selection and action controls.
   await expect(ready.locator('.task-card')).toHaveCount(2);
@@ -99,6 +102,7 @@ test('one board column is always focused, In progress by default', async ({ page
   await expect(ready.locator('.task-card')).toHaveCount(2);
 
   // Switching focus to another column moves keyboard focus to its heading.
+  const pageTop = await page.evaluate(() => window.scrollY);
   await ready.getByRole('button', { name: 'Focus Ready column' }).click();
   await expect(ready).toHaveClass(focusedClass);
   await expect(active).not.toHaveClass(focusedClass);
@@ -106,8 +110,8 @@ test('one board column is always focused, In progress by default', async ({ page
   await expect(active.locator('.task-card')).toHaveCount(4);
   await expect(ready.locator('.task-card')).toHaveCount(2);
   await expect.poll(async () => await width(ready) / await width(active)).toBeGreaterThan(1.8);
-  // The grown column ends up fully inside the scrolling board.
-  await expect.poll(() => insideBoard(ready)).toBe(true);
+  await expect.poll(() => focusScrollDistance(ready)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => window.scrollY)).toBe(pageTop);
   await info.attach('board-focus-ready.png', { body: await page.screenshot(), contentType: 'image/png' });
 
   // Phones keep the one-column swipe layout and hide the toggle.
@@ -118,6 +122,18 @@ test('one board column is always focused, In progress by default', async ({ page
   await info.attach('board-focus-phone.png', { body: await page.screenshot(), contentType: 'image/png' });
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(ready).toHaveClass(focusedClass);
+
+  // At tablet width the focused column still fits inside the scrollport.
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await active.getByRole('button', { name: 'Focus In progress column' }).click();
+  await expect(active).toHaveClass(focusedClass);
+  await expect.poll(async () => await width(active) - await width(page.locator('section.board'))).toBeLessThanOrEqual(1);
+  await expect.poll(() => focusScrollDistance(active)).toBeLessThanOrEqual(1);
+  await ready.getByRole('button', { name: 'Focus Ready column' }).click();
+  await expect(ready).toHaveClass(focusedClass);
+  await expect.poll(() => focusScrollDistance(ready)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // Some column stays focused: the only way out of Ready is focusing another column.
   await expect(ready.getByRole('button', { name: 'Focus Ready column' })).toHaveCount(0);
@@ -133,4 +149,18 @@ test('one board column is always focused, In progress by default', async ({ page
   await expect(active).toHaveClass(focusedClass);
   await expect(page.locator('section.board > .board-column.focused')).toHaveCount(1);
   await expect(active.locator('.task-card')).toHaveCount(4);
+
+  // Even a fully visible column farther along the board scrolls into position.
+  await page.setViewportSize({ width: 1920, height: 960 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const scroller = page.locator('section.board');
+  await scroller.evaluate((element) => { element.scrollLeft = 0; });
+  const bugs = column(page, 'Bugs');
+  const focusBugs = bugs.getByRole('button', { name: 'Focus Bugs column' });
+  await expect(focusBugs).toBeInViewport({ ratio: 1 });
+  await focusBugs.click();
+  await expect(bugs).toHaveClass(focusedClass);
+  await expect.poll(() => focusScrollDistance(bugs)).toBeLessThanOrEqual(1);
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await info.attach('board-focus-bugs.png', { body: await page.screenshot(), contentType: 'image/png' });
 });

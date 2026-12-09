@@ -9,8 +9,10 @@ User-visible changes after v0.2.2 belong here, newest first. Latest release:
   a grid of full cards, and **In progress** is focused when a board opens and
   is scrolled into view. The other columns keep full cards, with selection,
   actions and drag handles, at a narrower width. Click another column's header
-  to focus it; each project remembers that choice on the device. Phones keep
-  the one-column swipe layout.
+  to focus it and scroll to its start when space allows. Each project remembers
+  that choice on the device. Phones keep the one-column swipe layout. Boards
+  fill the available screen height even when empty, with a themed horizontal
+  scrollbar when the columns overflow.
 
 - **Faster board loading:** opening a project board no longer slows down as
   the whole workspace grows. Each card's parent is now read by its ID instead

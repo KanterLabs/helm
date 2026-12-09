@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
+test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
 // Composition failures that made boards feel displaced down and to the right:
 // page actions floating between the title and the toolbar, column arrows on a
 // row of their own above the board, a toolbar whose search box and buttons
@@ -54,11 +56,6 @@ async function measure(page: Page) {
       arrows: box('.board-overflow-controls'), column: columns[0].getBoundingClientRect().toJSON() as DOMRect,
       // Boards open scrolled to their focused column, so the frame edge is the board's, not the first column's.
       boardLeft: box('section.board')!.left,
-      // A column body scrolls only when the shared height hit the viewport cap.
-      capped: columns.some((column) => {
-        const body = column.querySelector('.column-cards')!;
-        return body.scrollHeight > body.clientHeight + 1;
-      }),
       emptyState: empty?.querySelector('.column-empty')?.getBoundingClientRect().toJSON() as DOMRect,
       emptyAdd: empty?.querySelector('.quick-add-wrap')?.getBoundingClientRect().toJSON() as DOMRect
     };
@@ -129,11 +126,9 @@ test('board pages keep a balanced frame from heading to columns', async ({ page,
       expect.soft(Math.abs(m.total.left - m.search.left), `${view.name}: task count starts at the content edge`).toBeLessThanOrEqual(2);
       expect.soft(bottom, `${view.name}: columns end close to the navigation bar`).toBeLessThanOrEqual(32);
       expect.soft(chrome, `${view.name}: header chrome above the columns`).toBeLessThanOrEqual(view.width < 360 ? 360 : 340);
-    } else if (m.capped) {
+    } else {
       // The board is framed evenly: the space below matches the side gutter.
       expect.soft(Math.abs(bottom - gutter), `${view.name}: bottom margin matches side gutter`).toBeLessThanOrEqual(10);
-    } else {
-      expect.soft(bottom, `${view.name}: short boards stay clear of the viewport floor`).toBeGreaterThanOrEqual(gutter - 10);
     }
   }
   // The timeline shares the heading; its actions stay on the title row too.
@@ -149,20 +144,64 @@ test('board pages keep a balanced frame from heading to columns', async ({ page,
   await info.attach('board-composition.json', { body: JSON.stringify(measurements, null, 2), contentType: 'application/json' });
 });
 
-// Collapsing details must release space after a taller card stack was measured.
-// Content-hugging card bodies leave unused column space that is not chrome.
-test('columns shrink again after expanded card details are collapsed', async ({ page, request }, info) => {
+test('empty and sparse boards fill the viewport', async ({ page, request }, info) => {
+  const suffix = crypto.randomUUID().slice(0, 6).toUpperCase();
+  const response = await request.post('/api/v1/projects', { headers: headers(), data: {
+    key: `EMPTY${suffix}`, name: 'Board layout demo'
+  } });
+  expect(response.ok()).toBeTruthy();
+  const project = await response.json();
+  const columns = (await (await request.get(`/api/v1/projects/${project.id}/columns`)).json()).data as { id: string; name: string }[];
+  const board = page.locator('section.board');
+
+  async function expectBoardAtViewportBottom() {
+    await expect.poll(async () => {
+      const box = (await board.boundingBox())!;
+      const nav = await page.locator('.mobile-nav').boundingBox();
+      const gap = (nav?.y ?? page.viewportSize()!.height) - (box.y + box.height);
+      return gap >= 0 && gap <= 18;
+    }).toBe(true);
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/p/${project.slug}`);
+  await expect(board.getByText('No tasks yet')).toHaveCount(columns.length);
+  await expectBoardAtViewportBottom();
+  expect(await board.evaluate((element) => {
+    const scrollbar = getComputedStyle(element, '::-webkit-scrollbar');
+    const thumb = getComputedStyle(element, '::-webkit-scrollbar-thumb');
+    return scrollbar.height === '14px' && thumb.borderRadius === '999px';
+  })).toBe(true);
+  await info.attach('empty-board-desktop.png', { body: await page.screenshot(), contentType: 'image/png' });
+
+  const created = await request.post(`/api/v1/projects/${project.id}/tasks`, { headers: headers(), data: {
+    title: 'Draft the onboarding checklist', column_id: columns.find(({ name }) => name === 'In progress')!.id
+  } });
+  expect(created.ok()).toBeTruthy();
+  await page.reload();
+  await expect(board.locator('.task-card')).toHaveCount(1);
+  await expectBoardAtViewportBottom();
+  await info.attach('sparse-board-desktop.png', { body: await page.screenshot(), contentType: 'image/png' });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectBoardAtViewportBottom();
+  await info.attach('sparse-board-phone.png', { body: await page.screenshot(), contentType: 'image/png' });
+});
+
+test('collapsing task details shrinks the card body while the board stays full height', async ({ page, request }, info) => {
   const project = await fixture(request);
   await page.setViewportSize({ width: 1440, height: 1400 });
   await page.goto(`/p/${project.slug}`);
   const ready = page.locator('.board-column').filter({ has: page.getByRole('heading', { name: 'Ready', exact: true }) });
+  const body = ready.locator('.column-cards');
   await expect(ready.locator('.task-card')).toHaveCount(3);
   await settle(page);
-  const before = (await ready.boundingBox())!.height;
-  expect(before, 'three collapsed cards should fit to their content').toBeLessThan(700);
+  const columnHeight = (await ready.boundingBox())!.height;
+  const bodyHeight = (await body.boundingBox())!.height;
   for (let i = 0; i < 3; i++) await ready.getByRole('button', { name: /^Show details for/ }).first().click();
-  await expect.poll(async () => (await ready.boundingBox())!.height).toBeGreaterThan(before + 200);
+  await expect.poll(async () => (await body.boundingBox())!.height).toBeGreaterThan(bodyHeight + 200);
   for (let i = 0; i < 3; i++) await ready.getByRole('button', { name: /^Hide details for/ }).first().click();
-  await expect.poll(async () => (await ready.boundingBox())!.height).toBeLessThanOrEqual(before + 2);
+  await expect.poll(async () => (await body.boundingBox())!.height).toBeLessThanOrEqual(bodyHeight + 2);
+  expect((await ready.boundingBox())!.height).toBe(columnHeight);
   await info.attach('composition-collapsed-again.png', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
 });

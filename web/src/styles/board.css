@@ -49,8 +49,25 @@ input:focus, textarea:focus, select:focus { border-color: var(--purple); }
 .inline-alert .text-button { margin-left: auto; }
 .board-loading-note { margin: -8px 0 18px; color: var(--muted); font-size: var(--text-2xs); }
 
-.board { min-width: 0; display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(340px, 1fr); align-items: start; gap: 18px; overflow-x: auto; padding: 2px 1px 18px; }
-/* boardCardHeight fits the shared height to content, capped at the viewport, so only column bodies scroll. */
+.board { min-width: 0; display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(340px, 1fr); align-items: start; gap: 18px; overflow-x: auto; padding: 2px 1px 10px; }
+@media (forced-colors: none) {
+  .board {
+    --board-scroll-track: var(--border);
+    --board-scroll-thumb: color-mix(in srgb, var(--purple) 55%, var(--muted));
+    scrollbar-width: thin;
+    scrollbar-color: var(--board-scroll-thumb) var(--board-scroll-track);
+  }
+  .board .column-cards { scrollbar-color: auto; }
+  @supports selector(::-webkit-scrollbar) {
+    .board { scrollbar-width: auto; scrollbar-color: auto; }
+    .board::-webkit-scrollbar { height: 14px; }
+    .board::-webkit-scrollbar-button { display: none; }
+    .board::-webkit-scrollbar-track { border: 3px solid var(--bg); border-radius: 999px; background: var(--board-scroll-track); }
+    .board::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 999px; background: var(--board-scroll-thumb); background-clip: padding-box; }
+    .board::-webkit-scrollbar-thumb:hover { background-color: var(--purple); }
+  }
+}
+/* boardCardHeight sets a shared viewport height so only card bodies scroll vertically. */
 .board-column { min-width: 0; min-height: 0; height: var(--board-column-height, 70vh); display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--surface-muted) 70%, transparent); transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-base) var(--ease-out); }
 .board-column > :not(.column-cards) { flex-shrink: 0; }
 .board-column.drop-target { border-color: color-mix(in srgb, var(--purple), var(--border) 40%); background: color-mix(in srgb, var(--purple-soft) 45%, var(--surface-muted)); }
@@ -100,8 +117,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--purple); }
    minimum, and the board scrolls sideways when they do not fit. An unfocused column's whole header is
    the button that focuses it. Phones keep the one-column swipe layout. */
 .board.focus-mode { display: flex; gap: 14px; }
-.board.focus-mode > .board-column { flex: 1 1 0; min-width: 340px; transition: flex-grow var(--dur-slow) var(--ease-out), min-width var(--dur-slow) var(--ease-out), border-color var(--dur-fast) var(--ease-out), background-color var(--dur-base) var(--ease-out); }
-.board.focus-mode > .board-column.focused { flex-grow: 3; min-width: 680px; border-color: color-mix(in srgb, var(--purple), var(--border) 50%); box-shadow: 0 0 0 3px color-mix(in srgb, var(--purple-soft) 80%, transparent); }
+.board.focus-mode > .board-column { flex: 1 1 0; min-width: 340px; }
+.board.focus-mode > .board-column.focused { flex-grow: 3; min-width: min(680px, 100%); border-color: color-mix(in srgb, var(--purple), var(--border) 50%); box-shadow: 0 0 0 3px color-mix(in srgb, var(--purple-soft) 80%, transparent); }
 .board-column.focused .column-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); align-content: start; }
 .board-column.focused .column-cards > :not(.task-card) { grid-column: 1 / -1; }
 @media (prefers-reduced-motion: reduce) { .board.focus-mode > .board-column { transition: none; } }
