@@ -1,62 +1,75 @@
 #!/usr/bin/env python3
-"""Verify the reviewed boundary of the Gitea deploy workflow (row P9 of
-docs/GITEA_AUTODEPLOY_FAILURES.md). Proofs:
+"""Verify the reviewed `deploy` job at the end of .gitea/workflows/ci.yml
+(rows P1, P2, P6-P9 and P11 of docs/GITEA_AUTODEPLOY_FAILURES.md). Proofs:
 deploy/security-tests/test_gitea_deploy_policy.py.
 
-deploy.yml is the only workflow allowed to read secrets. It must trigger
-only on pushes to beta and main, read exactly the registry token in the
-publish step and exactly the Coolify token in the gated deploy step, use
-pinned reviewed actions on reviewed runners, and never cancel a deploy.
-Like the ci.yml policy this accepts only the simple reviewed layout.
+`deploy` is the only job in any workflow allowed to read secrets. It must run
+only for pushes to beta or main, only after every CI job, on the reviewed
+runner, with pinned reviewed actions; it must deploy the exact image archive
+that `container` built, read the registry token only in the publish step and
+the Coolify token only in the gated deploy step. test-gitea-ci-policy.py
+removes this job with split_deploy() and keeps every other job secret-free.
+Like that policy, this accepts only the simple reviewed layout.
 """
 import argparse
 from pathlib import Path
 import re
 import sys
 
-TOP_KEYS = ["name", "on", "permissions", "concurrency", "jobs"]
-ON = ["push:", "branches: [beta, main]"]
-PERMISSIONS = ["contents: read"]
-CONCURRENCY = ["group: helm-deploy-${{ gitea.ref }}", "cancel-in-progress: false"]
-RUNNERS = {"image": "homelab-heavy", "deploy": "ar-helm-canary-short"}
-ACTIONS = {"actions/checkout", "ChristopherHX/gitea-upload-artifact"}
+HEADER = "  deploy:"
+CONDITION = ("${{ gitea.event_name == 'push' && ((gitea.ref == 'refs/heads/beta' && "
+             "vars.HELM_BETA_DEPLOY_PAUSED != 'true') || (gitea.ref == 'refs/heads/main' && "
+             "vars.HELM_PRODUCTION_DEPLOY_PAUSED != 'true')) }}")
+NEEDS = "[checks, browser, race, container]"
+RUNNER = "homelab-heavy"
+JOB_KEYS = ["if", "needs", "runs-on", "timeout-minutes", "steps"]
+ACTIONS = {"actions/checkout", "ChristopherHX/gitea-download-artifact", "ChristopherHX/gitea-upload-artifact"}
 REMOTE = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)@[0-9a-f]{40}(?:\s+#[^\n]*)?")
-SECRETS = {"HELM_REGISTRY_TOKEN": ("image", "run: ./.gitea/scripts/publish-image.sh"),
-           "COOLIFY_API_TOKEN": ("deploy", "run: python3 deploy/coolify_autodeploy.py")}
+# The reviewed order of the steps that matter, identified by their command.
+ORDER = ["run: ./.gitea/scripts/load-image.sh", "run: ./.gitea/scripts/publish-image.sh",
+         "run: python3 deploy/gitea_ci_gate.py", "run: python3 deploy/coolify_autodeploy.py"]
+SECRETS = {"HELM_REGISTRY_TOKEN": ORDER[1], "COOLIFY_API_TOKEN": ORDER[3]}
 GATE = "if: ${{ steps.gate.outputs.current == 'true' }}"
 FORBIDDEN = [
     (r"\b(?:github|gitea)\.token\b|\b(?:GITHUB|GITEA)_TOKEN\b|ACTIONS_RUNTIME_TOKEN", "reads the Actions token"),
-    (r"pull_request|workflow_run|workflow_dispatch|schedule:", "uses another trigger"),
+    (r"build-image\.sh", "rebuilds instead of deploying the tested artifact"),
     (r":\s*write\b", "grants write permission"),
     (r"docker\.sock|--privileged|\bsudo\b", "needs a privileged runner path"),
     (r"persist-credentials:\s*true", "persists checkout credentials"),
     (r"<<\s*:|:\s*[&*][A-Za-z_]", "uses YAML anchors or merge keys"),
 ]
-WORKFLOW_FILES = {"ci.yml", "deploy.yml", "README.md"}
+WORKFLOW_FILES = {"ci.yml", "README.md"}
 
 
 class PolicyError(ValueError):
     pass
 
 
-def blocks(lines, indent):
+def split_deploy(lines):
+    """Return (lines before the deploy job, deploy job lines); the deploy job
+    must be the last job. `lines` are workflow lines without comments."""
+    if HEADER not in lines:
+        raise PolicyError("ci.yml must end with the reviewed deploy job")
+    index = lines.index(HEADER)
+    job = lines[index:]
+    if any(re.fullmatch(r"  [A-Za-z_][A-Za-z0-9_-]*:.*", line) for line in job[1:]):
+        raise PolicyError("the deploy job must be the last job")
+    return lines[:index], job
+
+
+def keyed(lines, indent):
     result = []
     for line in lines:
         depth = len(line) - len(line.lstrip(" "))
-        if depth < indent:
-            raise PolicyError(f"unexpected indentation: {line.strip()}")
         if depth == indent:
             match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?", line.strip())
             if not match:
                 raise PolicyError(f"unsupported declaration: {line.strip()}")
             result.append([match.group(1), match.group(2), []])
-        elif not result:
+        elif depth < indent or not result:
             raise PolicyError(f"unexpected indentation: {line.strip()}")
         else:
             result[-1][2].append(line)
-    names = [key for key, _, _ in result]
-    if len(names) != len(set(names)):
-        raise PolicyError(f"duplicate keys: {names}")
     return result
 
 
@@ -72,60 +85,54 @@ def steps_of(lines):
     return steps
 
 
-def check_step(job, step):
-    text = "\n".join(step)
-    for reference in re.findall(r"uses:\s*(.+)", text):
-        match = REMOTE.fullmatch(reference.strip())
-        if not match or match.group(1) not in ACTIONS:
-            raise PolicyError(f"job {job} uses an unpinned or unreviewed action: {reference.strip()}")
-        if match.group(1) == "actions/checkout" and "persist-credentials: false" not in text:
-            raise PolicyError(f"job {job} checkout must not persist credentials")
-    for name in re.findall(r"\bsecrets\.([A-Za-z0-9_]+)", text):
-        if name not in SECRETS:
-            raise PolicyError(f"job {job} reads unreviewed secret {name}")
-        owner, run = SECRETS[name]
-        if job != owner or run not in text:
-            raise PolicyError(f"secret {name} is only allowed in its reviewed {owner} step")
-        if name == "COOLIFY_API_TOKEN" and GATE not in text:
-            raise PolicyError("the Coolify deploy step must wait for the CI gate")
+def validate_job(job):
+    body = "\n".join(job)
+    for pattern, reason in FORBIDDEN:
+        if re.search(pattern, body, re.MULTILINE):
+            raise PolicyError(f"deploy job {reason}")
+    found = sorted(re.findall(r"\bsecrets\.([A-Za-z0-9_]+)", body))
+    if found != sorted(SECRETS):
+        raise PolicyError(f"deploy secrets must be exactly {sorted(SECRETS)}, found {found}")
+    if job[0] != HEADER:
+        raise PolicyError("deploy job header changed")
+    values = keyed(job[1:], 4)
+    if [key for key, _, _ in values] != JOB_KEYS:
+        raise PolicyError(f"deploy job keys must be exactly {JOB_KEYS}")
+    values = {key: (value, rest) for key, value, rest in values}
+    if values["if"] != (CONDITION, []):
+        raise PolicyError("deploy must run only for unpaused pushes to beta or main")
+    if values["needs"] != (NEEDS, []):
+        raise PolicyError(f"deploy must need exactly {NEEDS}")
+    if values["runs-on"] != (RUNNER, []):
+        raise PolicyError(f"deploy must run on {RUNNER}")
+    seen = []
+    for step in steps_of(values["steps"][1]):
+        text = "\n".join(step)
+        for reference in re.findall(r"uses:\s*(.+)", text):
+            match = REMOTE.fullmatch(reference.strip())
+            if not match or match.group(1) not in ACTIONS:
+                raise PolicyError(f"deploy uses an unpinned or unreviewed action: {reference.strip()}")
+            if match.group(1) == "actions/checkout" and "persist-credentials: false" not in text:
+                raise PolicyError("deploy checkout must not persist credentials")
+        command = next((c for c in ORDER if c in text), None)
+        if command:
+            seen.append(command)
+        for name in re.findall(r"\bsecrets\.([A-Za-z0-9_]+)", text):
+            if SECRETS[name] != command:
+                raise PolicyError(f"secret {name} is only allowed in its reviewed step")
+        if command == ORDER[3] and GATE not in text:
+            raise PolicyError("the Coolify deploy step must wait for the gate")
+    if seen != ORDER:
+        raise PolicyError(f"deploy steps must run in the reviewed order {ORDER}")
+    return "deploy"
 
 
-def validate(text):
+def validate_workflow(text):
     if "\t" in text:
         raise PolicyError("tabs are not reviewed YAML")
     lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
-    body = "\n".join(lines)
-    for pattern, reason in FORBIDDEN:
-        if re.search(pattern, body, re.MULTILINE):
-            raise PolicyError(f"deploy workflow {reason}")
-    found = re.findall(r"\bsecrets\.([A-Za-z0-9_]+)", body)
-    if sorted(found) != sorted(SECRETS):
-        raise PolicyError(f"secrets must be exactly {sorted(SECRETS)}, found {found}")
-    top = blocks(lines, 0)
-    if [key for key, _, _ in top] != TOP_KEYS:
-        raise PolicyError(f"top-level keys must be {TOP_KEYS}")
-    sections = {key: (value, rest) for key, value, rest in top}
-    for key, expected in (("on", ON), ("permissions", PERMISSIONS), ("concurrency", CONCURRENCY)):
-        if sections[key][0] or [line.strip() for line in sections[key][1]] != expected:
-            raise PolicyError(f"{key} must be exactly {expected}")
-    jobs = blocks(sections["jobs"][1], 2)
-    names = [key for key, _, _ in jobs]
-    if names != list(RUNNERS):
-        raise PolicyError(f"jobs must be exactly {list(RUNNERS)}")
-    for name, header, job_lines in jobs:
-        if header:
-            raise PolicyError(f"job {name} must be a plain mapping")
-        values = {key: (value, rest) for key, value, rest in blocks(job_lines, 4)}
-        if values.get("runs-on", (None,))[0] != RUNNERS[name]:
-            raise PolicyError(f"job {name} must run on {RUNNERS[name]}")
-        if "steps" not in values:
-            raise PolicyError(f"job {name} needs steps")
-        for step in steps_of(values["steps"][1]):
-            check_step(name, step)
-    deploy = "\n".join(jobs[1][2])
-    if "needs: image" not in deploy or "run: python3 deploy/gitea_ci_gate.py" not in deploy:
-        raise PolicyError("deploy must follow the image job and run the CI gate")
-    return names
+    _, job = split_deploy(lines)
+    return validate_job(job)
 
 
 def check_directory(directory):
@@ -140,11 +147,11 @@ def main():
     args = parser.parse_args()
     try:
         check_directory(args.workflow.parent)
-        names = validate(args.workflow.read_text())
+        validate_workflow(args.workflow.read_text())
     except (OSError, ValueError) as error:
         print(f"[gitea-deploy-policy] {error}", file=sys.stderr)
         return 1
-    print(f"gitea_deploy_policy=ok ({len(names)} jobs; push-only, two scoped secrets, pinned, gated)")
+    print("gitea_deploy_policy=ok (push-only, after all CI jobs, tested artifact, two scoped secrets, gated)")
     return 0
 
 

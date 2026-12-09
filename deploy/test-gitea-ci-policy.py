@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Verify the secret-free boundary of the Gitea shadow workflow.
+"""Verify the secret-free boundary of the Gitea CI workflow (all jobs except
+the separately reviewed `deploy` job; see deploy/test-gitea-deploy-policy.py).
 
 Failure contract: docs/GITEA_CI_SHADOW_FAILURES.md. Like the GitHub runner
 policy, this accepts only the reviewed simple layout and needs no YAML library:
@@ -8,9 +9,17 @@ requires a policy review, not a permissive parser. Proofs live in
 deploy/security-tests/test_gitea_ci_policy.py.
 """
 import argparse
+import importlib.util
 from pathlib import Path
 import re
 import sys
+
+# The `deploy` job (the only job allowed secrets) has its own reviewed policy;
+# this file keeps every other job secret-free. docs/GITEA_AUTODEPLOY_FAILURES.md
+_spec = importlib.util.spec_from_file_location(
+    "gitea_deploy_policy", Path(__file__).resolve().parent / "test-gitea-deploy-policy.py")
+deploy_policy = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(deploy_policy)
 
 JOBS = {"checks", "browser", "race", "container"}
 SHORT = {"ar-helm-canary-short", "homelab"}
@@ -197,6 +206,11 @@ def validate(text):
     if "\t" in text:
         raise PolicyError("tabs are not reviewed YAML")
     lines = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    try:
+        lines, deploy_job = deploy_policy.split_deploy(lines)
+        deploy_policy.validate_job([line for line in deploy_job if line.strip()])
+    except deploy_policy.PolicyError as error:
+        raise PolicyError(str(error)) from None
     body = "\n".join(lines)
     for pattern, reason in FORBIDDEN:
         if re.search(pattern, body, re.MULTILINE):
