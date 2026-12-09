@@ -34,8 +34,11 @@ def fetch(path):
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             return json.loads(response.read(1_048_577))
-    except (urllib.error.URLError, OSError, ValueError):
-        raise GateError("Gitea GET " + path + " failed") from None
+    except urllib.error.HTTPError as error:
+        raise GateError(f"Gitea GET {path} returned HTTP {error.code}") from None
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        reason = getattr(error, "reason", None) or type(error).__name__
+        raise GateError(f"Gitea GET {path} failed: {reason}") from None
 
 
 def required_states(payload):
@@ -51,8 +54,20 @@ def wait_for_release(get, sha, ref, *, timeout, poll, monotonic=time.monotonic, 
     if not SHA_RE.fullmatch(sha or "") or ref not in BRANCHES:
         raise GateError("release must be a full SHA pushed to beta or main")
     deadline = monotonic() + timeout
+
+    def patient(path):
+        # A transient API error is not a verdict: retry until the deadline.
+        while True:
+            try:
+                return get(path)
+            except GateError as error:
+                if monotonic() >= deadline:
+                    raise GateError(f"{error} (still failing at the deadline)") from None
+                print(f"helm-ci-gate: {error}; retrying", file=sys.stderr)
+                sleep(poll)
+
     while True:
-        states = required_states(get(f"/commits/{sha}/status"))
+        states = required_states(patient(f"/commits/{sha}/status"))
         failed = sorted(c for c, s in states.items() if s in ("failure", "error"))
         if failed:
             raise GateError("CI failed for this revision: " + ", ".join(failed))
@@ -62,7 +77,7 @@ def wait_for_release(get, sha, ref, *, timeout, poll, monotonic=time.monotonic, 
             waiting = sorted(c for c in REQUIRED if states.get(c) != "success")
             raise GateError("timed out waiting for CI: " + ", ".join(waiting))
         sleep(poll)
-    tip = get(f"/branches/{BRANCHES[ref]}")
+    tip = patient(f"/branches/{BRANCHES[ref]}")
     current = isinstance(tip, dict) and isinstance(tip.get("commit"), dict) and tip["commit"].get("id")
     return current == sha
 
