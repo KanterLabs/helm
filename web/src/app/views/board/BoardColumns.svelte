@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { tick } from 'svelte';
   import { isBugIntake } from '../../../lib/bugIntake';
   import { openBugModal } from '../../bugModal';
   // Board columns, cards, drag and drop and quick add.
@@ -36,8 +37,45 @@
 
   // Rendered only while workspace.activeProject is set (guarded by the parent).
   const boardProject = $derived(workspace.activeProject!);
-  // '' shows every column evenly; otherwise that column grows and the rest show compact rows.
-  const focusId = $derived(focusedColumnId(boardProject.id, board.sortedColumns.map((column) => column.id)));
+  // One column is always focused on wider screens ('' on phones): it grows into a card grid and the rest narrow.
+  const focusId = $derived(focusedColumnId(boardProject.id, board.sortedColumns));
+
+  // The clicked header button disappears once its column is focused, so keyboard
+  // focus moves to the column heading; after the width change settles, the
+  // grown column is scrolled fully into view.
+  const columnElement = (columnId: string) => document.querySelector<HTMLElement>(`section.board > .board-column[data-column-id="${CSS.escape(columnId)}"]`);
+  // Scroll the board sideways only (never the page) so the column fits, left edge first.
+  function revealColumn(column: HTMLElement | null, behavior: ScrollBehavior) {
+    const boardElement = column?.parentElement;
+    if (!column || !boardElement) return;
+    const view = boardElement.getBoundingClientRect();
+    const box = column.getBoundingClientRect();
+    let left = boardElement.scrollLeft;
+    if (box.right > view.right) left += box.right - view.right;
+    if (box.left - (left - boardElement.scrollLeft) < view.left) left = boardElement.scrollLeft + box.left - view.left;
+    if (Math.abs(left - boardElement.scrollLeft) > 1) boardElement.scrollTo({ left, behavior });
+  }
+
+  // When a project's board first renders, bring its focused column (In progress
+  // by default) into view instead of leaving it past the board's right edge.
+  let revealedProject = '';
+  $effect(() => {
+    const projectId = boardProject.id;
+    if (!focusId || board.boardLoading || projectId === revealedProject) return;
+    revealedProject = projectId;
+    const columnId = focusId;
+    void tick().then(() => revealColumn(columnElement(columnId), 'auto'));
+  });
+
+  function focusColumn(columnId: string) {
+    setFocusedColumn(boardProject.id, columnId);
+    void tick().then(() => {
+      const column = columnElement(columnId);
+      column?.querySelector<HTMLElement>('.column-name h2')?.focus({ preventScroll: true });
+      const settle = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 320;
+      window.setTimeout(() => revealColumn(column, settle ? 'smooth' : 'auto'), settle);
+    });
+  }
 </script>
 
 {#if board.boardLoading && !board.tasks.length}
@@ -67,15 +105,16 @@
       class:bug-intake={isBugIntake(column)}
       class:drop-target={board.dragOverColumnId === column.id}
       class:focused={focusId === column.id}
-      class:compact={Boolean(focusId) && focusId !== column.id}
+      class:unfocused={Boolean(focusId) && focusId !== column.id}
       aria-label={`${column.name} column`}
       data-active-column={column.semantic_state === 'active' ? '' : undefined}
+      data-column-id={column.id}
       aria-dropeffect="move"
       on:dragover={(event) => dragOverColumn(event, column.id)}
       on:dragleave={(event) => dragLeaveColumn(event, column.id)}
       on:drop={(event) => dropTask(event, column.id)}
     >
-        <header class="column-header"><div class="column-name"><span class="column-dot" style={`--column-color: ${columnColor(column)}`}></span><h2 tabindex="-1">{column.name}</h2><span class="column-count">{board.tasksByColumn[column.id].length}{board.boardPages[column.id]?.nextCursor ? '+' : ''}</span></div>{#if !boardFocus.phone}<button class="column-focus-toggle" type="button" aria-pressed={focusId === column.id} aria-label={`Focus ${column.name} column`} title={focusId === column.id ? 'Show all columns evenly' : `Focus ${column.name}`} on:click={() => setFocusedColumn(boardProject.id, focusId === column.id ? '' : column.id)}><span aria-hidden="true">{focusId === column.id ? '⤡' : '⤢'}</span></button>{/if}</header>
+        <header class="column-header"><div class="column-name"><span class="column-dot" style={`--column-color: ${columnColor(column)}`}></span><h2 tabindex="-1">{column.name}</h2><span class="column-count">{board.tasksByColumn[column.id].length}{board.boardPages[column.id]?.nextCursor ? '+' : ''}</span></div>{#if !boardFocus.phone && focusId && focusId !== column.id}<button class="column-focus-toggle" type="button" aria-label={`Focus ${column.name} column`} title={`Focus ${column.name}`} on:click={() => focusColumn(column.id)}><span aria-hidden="true">⤢</span></button>{/if}</header>
         {#if isBugIntake(column)}<p class="bug-intake-hint">Review reports, then triage into Ready</p>{/if}
         <div class="column-progress"><span style={`width: ${Math.min(100, board.tasksByColumn[column.id].length * 4)}%; --column-color: ${columnColor(column)}`}></span></div>
         <div class="column-cards" use:columnScroll={{ scope: `${boardProject.id}:${board.boardCriteriaRevision}`, column: column.id, page: cardOffset, ready: !board.boardLoading }}>
@@ -86,10 +125,6 @@
             <div class="column-empty">{#if board.boardPages[column.id]?.error}<span>{board.boardPages[column.id].error}</span><button class="text-button" type="button" on:click={() => loadBoardColumn(column.id, { reset: true })}>Retry</button>{:else if boardFiltersActive()}<span>No tasks match the current filters.</span><button class="text-button" type="button" on:click={clearFilters}>Clear filters</button>{:else}<span>No tasks yet</span>{/if}</div>
           {:else}
             {#each orderedColumnTasks.slice(cardOffset, cardOffset + boardRenderLimit) as task (task.id)}
-              {#if focusId && focusId !== column.id}
-              <!-- Compact row while another column is focused: open, drag or keyboard-move the task. -->
-              <button class="task-row" class:dragging={board.draggingTaskId === task.id} class:dependency-blocked={dependencyBlocked(task)} type="button" draggable="true" data-task-trigger={task.id} title={`${task.key} · ${task.title}`} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight Alt+Home Alt+End" on:click={() => openTask(task)} on:keydown={(event) => keyboardMove(event, task)} on:dragstart={(event) => dragStart(event, task)} on:dragend={endDrag}><span class={`priority-dot priority-${task.priority}`} aria-hidden="true"></span><span class="sr-only">{task.key}, {priorityLabels[task.priority]} priority: </span><span class="task-row-title">{task.title}</span>{#if claimIsActive(task, live.pulseClock)}<span class="claim-mini" title={`Claimed by ${actorName(task.claimed_by) || 'another actor'}`}>●</span>{/if}</button>
-              {:else}
               <article class="task-card" class:expanded={board.expandedBoardTaskIds.has(task.id)} class:dependency-blocked={dependencyBlocked(task)} class:dragging={board.draggingTaskId === task.id} on:dragend={endDrag} on:dragover|preventDefault={(event) => { if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'; }} on:drop={(event) => dropTask(event, column.id, task.id)}>
                 <label class="task-select">
                   <span class="sr-only">Select {task.key}</span>
@@ -111,7 +146,6 @@
                 {#if showAgentPulse(task)}<AgentPulse {task} now={live.pulseClock} actorLabel={agentLabelForTask(task)} compact />{/if}
                 <div class="task-card-footer"><button class="card-expand-toggle" type="button" aria-expanded={board.expandedBoardTaskIds.has(task.id)} aria-label={`${board.expandedBoardTaskIds.has(task.id) ? 'Hide' : 'Show'} details for ${task.key}`} on:click|stopPropagation={() => toggleBoardTaskExpanded(task.id)}><span class="card-expand-icon" aria-hidden="true"></span>Details</button><span class={`due-date ${taskDueClass(task)}`}>{#if task.due_at}<span aria-hidden="true">◷</span>{formatDate(task.due_at)}{/if}</span><span class="card-footer-spacer"></span>{#if task.assignee}<span class="mini-avatar" title={`Assigned to ${actorName(task.assignee) || actorId(task.assignee)}`}>{(actorName(task.assignee) || actorId(task.assignee)).slice(0, 1).toUpperCase()}</span>{/if}{#if task.comment_count}<span class="comment-count" title={`${task.comment_count} comments`}>◌ {task.comment_count}</span>{/if}<BoardCardActions taskKey={task.key} actions={boardCardActions(task, orderedColumnTasks, orderingGate, drawer.taskActionLoading === task.id)} /></div>
               </article>
-              {/if}
             {/each}
           {/if}
           {#if orderedColumnTasks.length > boardRenderLimit}<div class="column-empty" role="status">Showing {cardOffset + 1}–{Math.min(cardOffset + boardRenderLimit, orderedColumnTasks.length)} of {orderedColumnTasks.length} loaded cards</div>{/if}
@@ -135,7 +169,6 @@
 <style>
   .bug-intake { border-top: 2px solid var(--semantic-amber); }
   .bug-intake-hint { margin: -2px 14px 8px; color: var(--muted); font-size: var(--text-xs); }
-  .compact .bug-intake-hint { display: none; }
   .active-card-owner { align-self: stretch; overflow: hidden; color: var(--muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
   .task-main:has(.active-card-owner) .task-title { -webkit-line-clamp: 2; }
 </style>

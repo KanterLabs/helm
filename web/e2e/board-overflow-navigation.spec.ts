@@ -63,6 +63,12 @@ test('reveals offscreen board columns with edge-aware keyboard navigation', asyn
   });
 
   await page.setViewportSize({ width: 1280, height: 900 });
+  // Boards reveal their focused column (In progress by default) on open. Focus
+  // the first column so the board starts at its left edge for this walk.
+  const first = [...fixture.columns].sort((a, b) => a.position - b.position)[0];
+  await page.addInitScript(([projectId, columnId]) => {
+    localStorage.setItem('helm.board-focus', JSON.stringify({ [projectId]: columnId }));
+  }, [fixture.project.id, first.id]);
   await page.goto(`/p/${fixture.project.slug}`);
   const board = page.locator('section.board');
   await expect(board).toBeVisible();

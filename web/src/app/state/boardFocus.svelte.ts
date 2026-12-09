@@ -1,6 +1,9 @@
-// Reactive state: the focused board column. One column grows to show full
-// cards while the others shrink to compact rows. The choice is a per-device
-// convenience remembered per project; phones keep the swipe layout.
+// Reactive state: the focused board column. Exactly one column is always
+// focused: it grows to show full cards while the others shrink to compact rows.
+// In progress is focused until someone picks another column; that choice is a
+// per-device convenience remembered per project. Phones keep the swipe layout.
+import type { Column } from '../../lib/types';
+
 const storageKey = 'helm.board-focus';
 const phoneQuery = '(max-width: 600px)';
 
@@ -30,19 +33,23 @@ class BoardFocusState {
 
 export const boardFocus = new BoardFocusState();
 
-/** The column to focus, or '' when the board shows every column evenly. */
-export function focusedColumnId(projectId: string, columnIds: readonly string[]): string {
+/**
+ * The focused column: the remembered choice while that column still exists,
+ * otherwise the first In progress (active) column, otherwise the first column.
+ * Phones return '' and keep every column full width.
+ */
+export function focusedColumnId(projectId: string, columns: readonly Pick<Column, 'id' | 'semantic_state'>[]): string {
   if (boardFocus.phone) return '';
-  const id = boardFocus.byProject[projectId] || '';
-  return columnIds.includes(id) ? id : '';
+  const remembered = boardFocus.byProject[projectId];
+  if (remembered && columns.some((column) => column.id === remembered)) return remembered;
+  return (columns.find((column) => column.semantic_state === 'active') || columns[0])?.id || '';
 }
 
-/** Focus a column, or pass '' to show every column evenly again. */
+/** Focus another column; some column is always focused. */
 export function setFocusedColumn(projectId: string, columnId: string): void {
-  const next = { ...boardFocus.byProject };
-  if (columnId) next[projectId] = columnId;
-  else delete next[projectId];
-  boardFocus.byProject = next;
+  if (!columnId) return;
+  boardFocus.byProject = { ...boardFocus.byProject, [projectId]: columnId };
+  const next = boardFocus.byProject;
   try {
     window.localStorage.setItem(storageKey, JSON.stringify(next));
   } catch {

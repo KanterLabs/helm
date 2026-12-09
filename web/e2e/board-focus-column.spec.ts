@@ -1,20 +1,30 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-// Focus mode lets one column grow while the others shrink to compact rows.
-// Failure modes this guards against:
-// - focusing does nothing visible (widths stay even, cards stay full-size);
-// - compact rows lose the task title or can no longer open the task;
-// - a task cannot be dragged from a compact column into the focused one;
-// - the choice is lost on reload, or leaks into "Show all columns";
+// One board column is always focused: it grows into a grid of cards while the
+// others keep full cards at a narrower width. In progress is focused until
+// someone picks another column. Failure modes this guards against:
+// - a board opens with no focused column, or focuses something other than In progress;
+// - focusing does nothing visible (widths stay even, cards stay in one stack);
+// - unfocused columns lose card controls (selection, actions) or can no longer open a task;
+// - a task cannot be dragged from an unfocused column into the focused one;
+// - the focused column starts or ends up off-screen, or switching leaves keyboard focus on a removed button;
+// - the choice is lost on reload, or the board can end up with nothing focused;
 // - phones, which swipe one column at a time, get a cramped focus layout;
 // - focus survives for a column id the project no longer shows.
 const origin = new URL(process.env.HELM_E2E_BASE_URL || 'http://127.0.0.1:18080').origin;
 const headers = () => ({ Origin: origin, 'Idempotency-Key': crypto.randomUUID() });
 
 const column = (page: Page, name: string) => page.locator('section.board > .board-column').filter({ has: page.getByRole('heading', { name, exact: true }) });
+const focusedClass = /(^|\s)focused(\s|$)/;
+// The focused column must sit fully inside the horizontally scrolling board.
+const insideBoard = (locator: Locator) => locator.evaluate((element) => {
+  const board = element.closest('section.board')!.getBoundingClientRect();
+  const box = element.getBoundingClientRect();
+  return box.left >= board.left - 1 && box.right <= board.right + 1;
+});
 const width = async (locator: Locator) => (await locator.boundingBox())!.width;
 
-test('a board column can be focused, switched, persisted and cleared', async ({ page, request }, info) => {
+test('one board column is always focused, In progress by default', async ({ page, request }, info) => {
   const suffix = crypto.randomUUID().slice(0, 6).toUpperCase();
   const created = await request.post('/api/v1/projects', { headers: headers(), data: { key: `FOC${suffix}`, name: `Focus demo ${suffix}` } });
   expect(created.ok()).toBeTruthy();
@@ -38,39 +48,40 @@ test('a board column can be focused, switched, persisted and cleared', async ({ 
   const active = column(page, 'In progress');
   const ready = column(page, 'Ready');
   const backlog = column(page, 'Backlog');
-  await expect(active.locator('.task-card')).toHaveCount(3);
-  await expect(page.locator('section.board.focus-mode')).toHaveCount(0);
-  expect(Math.abs(await width(active) - await width(ready))).toBeLessThan(2);
 
-  // Focus In progress from its header.
-  await active.getByRole('button', { name: 'Focus In progress column' }).click();
+  // In progress opens focused with no click, and has no control to unfocus it.
   await expect(page.locator('section.board.focus-mode')).toHaveCount(1);
-  await expect(active).toHaveClass(/focused/);
-  await expect(active.getByRole('button', { name: 'Focus In progress column' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(ready.getByRole('button', { name: 'Focus Ready column' })).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(async () => await width(active) / await width(ready)).toBeGreaterThan(2);
+  await expect(active).toHaveClass(focusedClass);
+  await expect(page.locator('section.board > .board-column.focused')).toHaveCount(1);
+  await expect(active.getByRole('button', { name: 'Focus In progress column' })).toHaveCount(0);
+  await expect(ready.getByRole('button', { name: 'Focus Ready column' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /show all columns/i })).toHaveCount(0);
+  await expect.poll(async () => await width(active) / await width(ready)).toBeGreaterThan(1.8);
+  await expect.poll(() => insideBoard(active)).toBe(true);
   await expect(active.locator('.task-card')).toHaveCount(3);
-  await expect(ready.locator('.task-card')).toHaveCount(0);
-  await expect(ready.locator('.task-row')).toHaveCount(2);
-  await expect(ready.locator('.task-row').first()).toContainText('Write release notes for the board refresh');
+  // Unfocused columns keep full cards with their selection and action controls.
+  await expect(ready.locator('.task-card')).toHaveCount(2);
+  const readyCard = ready.locator('.task-card').filter({ hasText: 'Write release notes for the board refresh' });
+  await expect(readyCard.getByRole('checkbox')).toBeAttached();
+  await expect(readyCard.locator('[data-card-actions]')).toBeVisible();
   // Focused cards sit side by side instead of in one stack.
   const cardTops = await active.locator('.task-card').evaluateAll((cards) => cards.map((card) => Math.round(card.getBoundingClientRect().top)));
   expect(new Set(cardTops).size).toBeLessThan(cardTops.length);
   await info.attach('board-focus-in-progress.png', { body: await page.screenshot(), contentType: 'image/png' });
 
-  // A compact row still opens its task.
-  await ready.locator('.task-row').filter({ hasText: 'Review keyboard shortcuts' }).click();
+  // A card in an unfocused column still opens its task.
+  await ready.locator('.task-card').filter({ hasText: 'Review keyboard shortcuts' }).locator('.task-main').click();
   const drawer = page.locator('.task-drawer');
   await expect(drawer).toBeVisible();
   await expect(drawer.getByLabel('Task title')).toHaveValue('Review keyboard shortcuts');
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
 
-  // A compact row can be dragged into the focused column.
-  const row = backlog.locator('.task-row').filter({ hasText: 'Draft the onboarding checklist' });
+  // A card can be dragged from an unfocused column into the focused one.
+  const row = backlog.locator('.task-card').filter({ hasText: 'Draft the onboarding checklist' }).locator('.task-drag-handle');
   const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
   const moved = page.waitForResponse((response) => response.request().method() !== 'GET' && /\/api\/v1\/tasks\/[^/?]+(\/(move|reorder))?(\?|$)/.test(response.url()));
-  // The row leaves the DOM once the move lands, so end the drag on its handle.
+  // The card leaves this column once the move lands, so end the drag on the original element.
   const source = await row.elementHandle();
   await source!.dispatchEvent('dragstart', { dataTransfer });
   await active.locator('.column-cards').dispatchEvent('dragover', { dataTransfer });
@@ -80,42 +91,46 @@ test('a board column can be focused, switched, persisted and cleared', async ({ 
   expect((await moved).ok()).toBeTruthy();
   await dataTransfer.dispose();
   await expect(active.locator('.task-card').filter({ hasText: 'Draft the onboarding checklist' })).toHaveCount(1);
-  await expect(backlog.locator('.task-row')).toHaveCount(0);
+  await expect(backlog.locator('.task-card')).toHaveCount(0);
 
   // The choice survives a reload.
   await page.reload();
-  await expect(active).toHaveClass(/focused/);
-  await expect(ready.locator('.task-row')).toHaveCount(2);
-
-  // Switching focus to another column.
-  await ready.getByRole('button', { name: 'Focus Ready column' }).click();
-  await expect(ready).toHaveClass(/focused/);
-  await expect(active).not.toHaveClass(/focused/);
-  await expect(active.locator('.task-row')).toHaveCount(4);
+  await expect(active).toHaveClass(focusedClass);
   await expect(ready.locator('.task-card')).toHaveCount(2);
+
+  // Switching focus to another column moves keyboard focus to its heading.
+  await ready.getByRole('button', { name: 'Focus Ready column' }).click();
+  await expect(ready).toHaveClass(focusedClass);
+  await expect(active).not.toHaveClass(focusedClass);
+  await expect(ready.getByRole('heading', { name: 'Ready', exact: true })).toBeFocused();
+  await expect(active.locator('.task-card')).toHaveCount(4);
+  await expect(ready.locator('.task-card')).toHaveCount(2);
+  await expect.poll(async () => await width(ready) / await width(active)).toBeGreaterThan(1.8);
+  // The grown column ends up fully inside the scrolling board.
+  await expect.poll(() => insideBoard(ready)).toBe(true);
   await info.attach('board-focus-ready.png', { body: await page.screenshot(), contentType: 'image/png' });
 
   // Phones keep the one-column swipe layout and hide the toggle.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('section.board.focus-mode')).toHaveCount(0);
   await expect(ready.getByRole('button', { name: 'Focus Ready column' })).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Show all columns', exact: true })).toBeHidden();
   await expect(active.locator('.task-card')).toHaveCount(4);
   await info.attach('board-focus-phone.png', { body: await page.screenshot(), contentType: 'image/png' });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(ready).toHaveClass(/focused/);
+  await expect(ready).toHaveClass(focusedClass);
 
-  // The toolbar returns to even columns, and that also persists.
-  await page.getByRole('button', { name: 'Show all columns', exact: true }).click();
-  await expect(page.locator('section.board.focus-mode')).toHaveCount(0);
-  await expect(active.locator('.task-card')).toHaveCount(4);
+  // Some column stays focused: the only way out of Ready is focusing another column.
+  await expect(ready.getByRole('button', { name: 'Focus Ready column' })).toHaveCount(0);
+  await active.getByRole('button', { name: 'Focus In progress column' }).click();
+  await expect(active).toHaveClass(focusedClass);
+  await expect(page.locator('section.board > .board-column.focused')).toHaveCount(1);
   await page.reload();
-  await expect(active.locator('.task-card')).toHaveCount(4);
-  await expect(page.locator('section.board.focus-mode')).toHaveCount(0);
+  await expect(active).toHaveClass(focusedClass);
 
-  // A remembered column that is no longer on the board is ignored.
+  // A remembered column that is no longer on the board falls back to In progress.
   await page.evaluate((projectId) => localStorage.setItem('helm.board-focus', JSON.stringify({ [projectId]: 'missing-column' })), project.id);
   await page.reload();
+  await expect(active).toHaveClass(focusedClass);
+  await expect(page.locator('section.board > .board-column.focused')).toHaveCount(1);
   await expect(active.locator('.task-card')).toHaveCount(4);
-  await expect(page.locator('section.board.focus-mode')).toHaveCount(0);
 });

@@ -52,6 +52,8 @@ async function measure(page: Page) {
       toolbar: box('.board-toolbar')!, search: box('.board-toolbar .filter-search')!,
       filters: box('[data-board-filter-trigger]')!, total: box('.task-total')!,
       arrows: box('.board-overflow-controls'), column: columns[0].getBoundingClientRect().toJSON() as DOMRect,
+      // Boards open scrolled to their focused column, so the frame edge is the board's, not the first column's.
+      boardLeft: box('section.board')!.left,
       // A column body scrolls only when the shared height hit the viewport cap.
       capped: columns.some((column) => {
         const body = column.querySelector('.column-cards')!;
@@ -102,7 +104,7 @@ test('board pages keep a balanced frame from heading to columns', async ({ page,
     const stacked = view.width <= 820;
     const chrome = m.column.top - m.topbar.bottom;
     const bottom = (m.mobileNav ? m.mobileNav.top : view.height) - m.column.bottom;
-    const gutter = m.column.left - m.shellLeft;
+    const gutter = m.boardLeft - m.shellLeft;
 
     // The page itself never scrolls once the 340px minimum column fits.
     if (view.height >= 700) expect.soft(m.scrollHeight, `${view.name}: page fits the viewport`).toBeLessThanOrEqual(view.height + 1);

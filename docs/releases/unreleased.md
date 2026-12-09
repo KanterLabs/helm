@@ -5,12 +5,12 @@ User-visible changes after v0.2.2 belong here, newest first. Latest release:
 
 ## Features
 
-- **Focus a board column:** select the expand icon in any column header to
-  grow that column into a grid of full cards. The other columns shrink to
-  compact rows that still open the task and can be dragged into the focused
-  column. Click a compact column's header to switch focus, or choose **Show all
-  columns** to return to even widths. Each project remembers its focused
-  column on that device. Phones keep the one-column swipe layout.
+- **Focused board column:** one board column is always focused. It grows into
+  a grid of full cards, and **In progress** is focused when a board opens and
+  is scrolled into view. The other columns keep full cards, with selection,
+  actions and drag handles, at a narrower width. Click another column's header
+  to focus it; each project remembers that choice on the device. Phones keep
+  the one-column swipe layout.
 
 - **Faster board loading:** opening a project board no longer slows down as
   the whole workspace grows. Each card's parent is now read by its ID instead
