@@ -12,10 +12,13 @@ python3 "$DEPLOY_DIR/test-gitea-ci-policy.py" "$GITEA_WORKFLOW"
 python3 "$DEPLOY_DIR/security-tests/test_gitea_ci_policy.py" --artifact "$fixture/gitea-ci-policy-proofs.json"
 bash -n "$GITEA_PREPARE"
 
-# Shadow soak ledger (H4): offline proofs over recorded API responses; no
-# network. Contract: docs/GITEA_CI_SOAK_FAILURES.md.
-python3 -m py_compile "$DEPLOY_DIR/gitea-shadow-soak.py" "$DEPLOY_DIR/shadow_soak_ledger.py" "$DEPLOY_DIR/shadow_soak_sources.py"
-python3 "$DEPLOY_DIR/security-tests/test_gitea_shadow_soak.py" --artifact "$fixture/gitea-shadow-soak-proofs.json"
+# Gitea -> Coolify deploys (docs/GITEA_AUTODEPLOY_FAILURES.md): deploy.yml is
+# the only workflow with secrets; push-only, two scoped secrets, CI-gated.
+python3 "$DEPLOY_DIR/test-gitea-deploy-policy.py" "$ROOT_DIR/.gitea/workflows/deploy.yml"
+for proofs in test_gitea_deploy_policy test_coolify_autodeploy test_gitea_ci_gate; do
+	python3 "$DEPLOY_DIR/security-tests/$proofs.py" 2>&1 | tail -n 1 | grep -qx OK || fail "$proofs failed"
+done
+bash -n "$ROOT_DIR/.gitea/scripts/publish-image.sh"
 
 # The shared composite keeps uploading on GitHub unless a caller opts out.
 contains "default: 'true'" "$BROWSER_ACTION"

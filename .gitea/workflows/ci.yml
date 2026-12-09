@@ -1,16 +1,9 @@
-name: Helm shadow CI
+name: Helm CI
 
-# Shadow of .github/workflows/ci.yml on ActionRunners (Helm card H3, task
-# AR-43). GitHub stays authoritative until cutover; this pipeline only
-# reports. It is secret-free: no secrets, variables, environments, registry
-# login or deploy step. Each job runs as root in a disposable node:24-bookworm
-# container on a VM that reaches only Gitea and the public internet, with no
-# Docker daemon and no persistent cache.
-#
-# `container` follows once the Helm runner template with contained Docker
-# exists (plan D3). `beta_deploy` and `deploy` are never ported (plan D6).
-# Contract: docs/GITEA_CI_SHADOW_FAILURES.md. Guide: docs/GITEA_CI_SHADOW.md.
-# Policy: deploy/test-gitea-ci-policy.py, run inside `checks` on both CIs.
+# Disposable ActionRunners jobs upload evidence to Gitea. Build jobs have no
+# registry or deployment credentials. The Go and browser checks use the
+# general-purpose profiles and the image job uses the contained Docker runner.
+# Policy: deploy/test-gitea-ci-policy.py.
 
 on:
   pull_request:
@@ -128,8 +121,7 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ job.status == 'failure' && 7 || 3 }}
 
-  # Mirrors GitHub's protected `race` context: it passes only when the
-  # race-instrumented browser job succeeded.
+  # Commit status for the race-instrumented browser job.
   race:
     if: ${{ always() }}
     needs: browser
@@ -140,3 +132,24 @@ jobs:
         env:
           BROWSER_RESULT: ${{ needs.browser.result }}
         run: test "$BROWSER_RESULT" = success
+
+  container:
+    runs-on: homelab-heavy
+    timeout-minutes: 40
+    needs: checks
+    steps:
+      - name: Check out the commit
+        uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, smoke and scan the immutable image
+        env:
+          HELM_CI_REVISION: ${{ gitea.sha }}
+        run: ./.gitea/scripts/build-image.sh
+      - name: Upload the tested image and checksums
+        uses: https://github.com/ChristopherHX/gitea-upload-artifact@9493ce5e9eb6241749e2914efc413aa831a3dc44
+        with:
+          name: helm-image-${{ gitea.sha }}
+          path: ${{ runner.temp }}/helm-container
+          if-no-files-found: error
+          retention-days: ${{ gitea.event_name == 'pull_request' && 3 || 14 }}
