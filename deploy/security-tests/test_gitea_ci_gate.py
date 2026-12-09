@@ -70,6 +70,24 @@ class GateTest(unittest.TestCase):
                 with self.assertRaises(gate.GateError):
                     self.wait(FakeGitea(timeline), timeout=120)
 
+    def test_transient_api_errors_are_retried_until_the_deadline(self):  # P10
+        fake = FakeGitea([statuses(browser="pending"), statuses()])
+        calls = {"n": 0}
+
+        def flaky(path):
+            calls["n"] += 1
+            if calls["n"] in (1, 3):
+                raise gate.GateError("Gitea GET " + path + " failed: timed out")
+            return fake(path)
+        self.assertTrue(self.wait(flaky))
+
+    def test_persistent_api_errors_fail_at_the_deadline(self):  # P10
+        def down(path):
+            raise gate.GateError("Gitea GET " + path + " returned HTTP 502")
+        with self.assertRaises(gate.GateError) as raised:
+            self.wait(down, timeout=120)
+        self.assertIn("HTTP 502", str(raised.exception))
+
     def test_advanced_branch_is_superseded_not_deployed(self):  # P3
         self.assertFalse(self.wait(FakeGitea([statuses()], tip="4" * 40)))
 

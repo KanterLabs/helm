@@ -25,6 +25,7 @@ the membership suites) are the required release gate.
 | P6 | Registry push fails or the pushed digest cannot be read back | Deploy fails before any Coolify request. |
 | P7 | Lane is paused (`HELM_<LANE>_DEPLOY_PAUSED=true` repo variable) | Deploy job is skipped. |
 | P8 | Registry or Coolify token leaks into logs/evidence | Tokens are passed only via environment/stdin and never echoed or saved. |
+| P10 | Transient Gitea API error (timeout, reset, 5xx) while the gate waits | Retried until the gate's deadline; only a persistent error or a red/missing check fails the deploy. |
 | P9 | `deploy.yml` widened: new trigger, extra secret, unpinned action, other runner or privileged path | `deploy/test-gitea-deploy-policy.py` rejects it in the `checks` job; only `ci.yml`, `deploy.yml` and the README may exist in `.gitea/workflows`. |
 
 ## Deployer failures
