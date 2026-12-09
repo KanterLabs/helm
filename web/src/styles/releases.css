@@ -26,6 +26,33 @@
 .release-row-signals { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px; }
 .signal-blocked { color: var(--red); font-weight: 600; }
 .signal-conflict { color: var(--amber); font-weight: 600; }
+
+/* Settled focus: completed focus and active focus with all direct work done
+   collapse into one stack beneath live work. While closed, offset layers
+   behind the summary read as a pile of finished cards. */
+.release-all-settled { margin: 0; padding: 12px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); font-size: var(--text-xs); }
+.release-settled { position: relative; margin-top: 14px; }
+.release-settled > summary { position: relative; z-index: 2; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; color: var(--ink-soft); background: var(--surface-raised); font-size: var(--text-xs); cursor: pointer; list-style: none; }
+.release-settled > summary::-webkit-details-marker { display: none; }
+.release-settled > summary:hover { border-color: color-mix(in srgb, var(--purple), var(--border) 52%); }
+.release-settled:not([open])::before, .release-settled:not([open])::after { content: ''; position: absolute; left: 8px; right: 8px; height: 100%; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); }
+.release-settled:not([open])::before { z-index: 1; bottom: -5px; }
+.release-settled:not([open])::after { z-index: 0; left: 16px; right: 16px; bottom: -10px; opacity: .7; }
+.release-settled:not([open]) { margin-bottom: 10px; }
+.release-settled-title { color: var(--ink); font-weight: 600; }
+.release-settled-counts { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); }
+.release-settled-counts .ready { color: var(--green); font-weight: 600; }
+.release-settled-chevron { margin-left: auto; transition: transform var(--dur-fast) var(--ease-out); }
+.release-settled[open] .release-settled-chevron { transform: rotate(180deg); }
+.release-settled-list { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
+.release-settled-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 4px 4px 10px; border: 1px solid transparent; border-radius: 8px; }
+.release-settled-row:hover, .release-settled-row.selected { border-color: var(--border); background: var(--surface-raised); }
+.release-settled-row.selected { border-color: color-mix(in srgb, var(--purple), var(--border) 52%); background: color-mix(in srgb, var(--purple-soft), var(--surface) 62%); }
+.release-settled-row > .button { min-height: 29px; flex: 0 0 auto; }
+.release-settled-select { min-width: 0; min-height: 36px; flex: 1; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; color: var(--ink); background: transparent; font-size: var(--text-xs); text-align: left; }
+.release-settled-select strong { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.release-status.ready { color: var(--green); background: var(--green-soft); }
+.release-settled-meta { margin-left: auto; flex: 0 0 auto; color: var(--muted); font-size: var(--text-2xs); white-space: nowrap; }
 .release-row-actions { display: flex; align-items: flex-start; gap: 4px; }
 .release-row-actions .button { min-height: 29px; }
 .release-detail-panel { position: sticky; top: 24px; }
@@ -90,4 +117,6 @@
   .release-queue-list li { grid-template-columns: 1fr; }
   .queue-disposition { justify-self: start; }
   .release-filter-select { min-height: 44px; }
+  .release-settled-row > .button { min-height: 44px; }
+  .release-settled-select .release-status { display: none; }
 }
