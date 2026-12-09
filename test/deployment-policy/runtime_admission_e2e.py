@@ -197,7 +197,7 @@ class Journey:
             self.reject('old-profile-no-authority', uid=65532, marker=False)
             self.reject('missing-authority', marker=False)
             self.reject('closed-authority', patch={'phase': 'prepared'})
-            self.reject('foreign-executable', patch={'binary_sha256': '00' * 32})
+            # The executable is no longer pinned (GITEA_AUTODEPLOY_FAILURES.md D15).
             self.reject('writable-authority', authority_ro=False)
             self.reject('old-uid', uid=65532)
             for command in ['schema-preflight', 'migration-apply', 'audit-access']:

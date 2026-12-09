@@ -3,14 +3,10 @@
 package deployadmission
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 	"os"
 	"strconv"
 	"strings"
-
-	"golang.org/x/sys/unix"
 )
 
 type processCredentials struct {
@@ -75,24 +71,4 @@ func (p processCredentials) valid() bool {
 		}
 	}
 	return len(seen) == 3
-}
-
-func runningExecutableHash() (string, error) {
-	// /proc/self/exe is the kernel's reference to the running image, including
-	// after its original pathname has been replaced. Follow this proc symlink.
-	fd, err := unix.Open("/proc/self/exe", unix.O_RDONLY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return "", err
-	}
-	f := os.NewFile(uintptr(fd), "executable")
-	defer f.Close()
-	var st unix.Stat_t
-	if err = unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
-		return "", denied("executable unavailable")
-	}
-	h := sha256.New()
-	if _, err = io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }

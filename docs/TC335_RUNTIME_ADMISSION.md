@@ -32,19 +32,24 @@ Marker v1 is bounded to4096 bytes and has exactly these fields:
 | operation_nonce | 64 lowercase hex characters |
 | data_device / data_inode | exact protected directory identity |
 | lock_device / lock_inode | exact permanent lock identity |
-| binary_sha256 | SHA256 of the running executable via /proc/self/exe |
+| binary_sha256 | 64 lowercase hex characters (recorded by the operator; not compared at runtime since 2026-12-09, see below) |
 | role | candidate or recovery |
-| image | ghcr.io/kanterlabs/helm@sha256: plus64 lowercase hex characters |
+| image | ghcr.io/kanterlabs/helm@sha256: or gitea.home.shanekanterman.dev/kanterlabs/helm@sha256: plus 64 lowercase hex characters |
 | release_sha | 40 lowercase hex characters |
 
 Duplicate, missing, unknown, case-aliased, null or malformed fields are rejected.
-The binary hash is checked against actual bytes. The image and release fields
+**Change 2026-12-09:** the running executable is no longer compared with
+`binary_sha256`. Helm releases are gated by Gitea CI and deployed
+automatically by the final `deploy` job of `.gitea/workflows/ci.yml`
+([failure contract](GITEA_AUTODEPLOY_FAILURES.md), row D15), so a per-release
+root-side marker rewrite is no longer required. Every other check above is
+unchanged, and existing operator-written markers remain valid. The image and release fields
 are coordinates supplied by trusted external authority: this process cannot
 self-attest the entire OCI image or prove those coordinates are running.
 
 The process acquires an exclusive nonblocking flock through a read-only,
 CLOEXEC descriptor on the permanent lock, reads the marker under that lock,
-checks identities and executable hash, and retains the lease until server exit.
+checks identities, and retains the lease until server exit.
 The database closes before the deferred lease release. Runtime never creates,
 changes or replaces authority. Main's retained lease and duplicate exclusion
 are verified by actual Helm startup, healthcheck and restart journeys.

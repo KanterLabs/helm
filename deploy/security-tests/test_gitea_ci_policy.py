@@ -123,7 +123,7 @@ def cases_for(source):
                                                      "  container:\n    runs-on: ar-helm-canary-heavy\n"),
         "container-without-checks": replace_once(source, "    needs: checks\n", ""),
         "container-without-build": replace_once(source, "        run: ./.gitea/scripts/build-image.sh\n", "        run: true\n"),
-        "container-artifact-renamed": replace_once(source, "name: helm-image-${{ gitea.sha }}", "name: helm-image"),
+        "container-artifact-renamed": replace_first(source, "name: helm-image-${{ gitea.sha }}", "name: helm-image"),
         "beta-deploy-job": source + "\n  beta_deploy:\n    runs-on: ar-helm-canary-short\n    timeout-minutes: 40\n    steps: []\n",
         "deploy-job": source + "\n  deploy:\n    runs-on: ar-helm-canary-short\n    timeout-minutes: 40\n    steps: []\n",
         "quoted-unknown-job": source + "\n  'unreviewed':\n    runs-on: ar-helm-canary-short\n    steps: []\n",

@@ -153,3 +153,57 @@ jobs:
           path: ${{ runner.temp }}/helm-container
           if-no-files-found: error
           retention-days: ${{ gitea.event_name == 'pull_request' && 3 || 14 }}
+
+  deploy:
+    if: ${{ gitea.event_name == 'push' && ((gitea.ref == 'refs/heads/beta' && vars.HELM_BETA_DEPLOY_PAUSED != 'true') || (gitea.ref == 'refs/heads/main' && vars.HELM_PRODUCTION_DEPLOY_PAUSED != 'true')) }}
+    needs: [checks, browser, race, container]
+    runs-on: homelab-heavy
+    timeout-minutes: 40
+    steps:
+      - name: Check out the commit
+        uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the tested image
+        uses: https://github.com/ChristopherHX/gitea-download-artifact@e0399dc55549df529d84aa9195b379e136352155
+        with:
+          name: helm-image-${{ gitea.sha }}
+          path: ${{ runner.temp }}/helm-container
+      - name: Load the tested image after checking its digest
+        env:
+          HELM_CI_REVISION: ${{ gitea.sha }}
+        run: ./.gitea/scripts/load-image.sh
+      - name: Publish the tested image by digest
+        id: publish
+        env:
+          HELM_CI_REVISION: ${{ gitea.sha }}
+          REGISTRY_USER: ${{ vars.HELM_REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.HELM_REGISTRY_TOKEN }}
+        run: ./.gitea/scripts/publish-image.sh
+      - name: Confirm CI is green and the revision is still the branch tip
+        id: gate
+        run: python3 deploy/gitea_ci_gate.py --sha "${{ gitea.sha }}" --ref "${{ gitea.ref }}" --timeout 600
+      - name: Deploy the exact digest to Coolify
+        if: ${{ steps.gate.outputs.current == 'true' }}
+        env:
+          COOLIFY_API_URL: https://coolify.home.shanekanterman.dev/api/v1
+          COOLIFY_API_ADDRESS: 10.0.0.101
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          COOLIFY_PROJECT_UUID: ucwlqka3uuzqw8bdvyx8zgxw
+          COOLIFY_SERVER_UUID: hqk4glwvzgixoh7puycadp5d
+          COOLIFY_ENVIRONMENT_UUID: ${{ gitea.ref == 'refs/heads/main' && 'v9xj0s5y34wrjmlhfym4xxup' || 'gcvnexqzy7q7eyi0groxzs6e' }}
+          COOLIFY_SERVICE_UUID: ${{ gitea.ref == 'refs/heads/main' && 'w7bbeca8q8cs4btkzu9p9v9z' || '4pn0vrmau0g9nqaecsil0rxq' }}
+          COOLIFY_SERVICE_NAME: ${{ gitea.ref == 'refs/heads/main' && 'helm-production' || 'helm-beta' }}
+          HELM_DEPLOY_LANE: ${{ gitea.ref == 'refs/heads/main' && 'production' || 'beta' }}
+          HELM_IMAGE: ${{ steps.publish.outputs.image }}
+          HELM_RELEASE_SHA: ${{ gitea.sha }}
+          HELM_DEPLOY_EVIDENCE: ${{ runner.temp }}/helm-deploy/deployment.json
+        run: python3 deploy/coolify_autodeploy.py
+      - name: Upload deployment evidence
+        if: ${{ always() && steps.gate.outputs.current == 'true' }}
+        uses: https://github.com/ChristopherHX/gitea-upload-artifact@9493ce5e9eb6241749e2914efc413aa831a3dc44
+        with:
+          name: helm-deploy-${{ gitea.sha }}
+          path: ${{ runner.temp }}/helm-deploy/deployment.json
+          if-no-files-found: warn
+          retention-days: 30
