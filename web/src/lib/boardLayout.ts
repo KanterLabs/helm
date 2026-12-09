@@ -18,7 +18,10 @@ function naturalColumnHeight(column: HTMLElement, body: HTMLElement) {
   const style = getComputedStyle(body);
   const children = Array.from(body.children) as HTMLElement[];
   const gap = parseFloat(style.rowGap) || 0;
-  const content = children.reduce((sum, child) => sum + child.offsetHeight, 0) + gap * Math.max(0, children.length - 1);
+  // A focused column lays cards out in a grid, so its rows, not its cards, add up.
+  const content = style.display === 'grid' && children.length
+    ? Math.max(...children.map((child) => child.getBoundingClientRect().bottom)) - Math.min(...children.map((child) => child.getBoundingClientRect().top))
+    : children.reduce((sum, child) => sum + child.offsetHeight, 0) + gap * Math.max(0, children.length - 1);
   const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
   // Card bodies hug their content, so unused column space is not chrome.
   // Measure fixed siblings explicitly or a previously tall column can never

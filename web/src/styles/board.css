@@ -94,3 +94,29 @@ input:focus, textarea:focus, select:focus { border-color: var(--purple); }
 .loading-line-short { width: 82px; height: 8px; }
 .loading-line-title { width: min(310px, 72%); height: 29px; border-radius: 8px; }
 .loading-line-copy { width: min(520px, 90%); }
+
+/* Focus mode: one column grows into a card grid while the others keep compact,
+   draggable rows. Phones keep the one-column swipe layout and never enter it. */
+.column-focus-toggle { width: 28px; height: 28px; display: inline-grid; flex: 0 0 auto; place-items: center; margin-left: 6px; padding: 0; border: 1px solid transparent; border-radius: 6px; color: var(--muted); background: transparent; font-size: var(--text-base); line-height: 1; }
+.column-focus-toggle:hover, .column-focus-toggle:focus-visible { color: var(--purple); background: var(--surface); }
+.column-focus-toggle[aria-pressed="true"] { border-color: color-mix(in srgb, var(--purple), var(--border) 55%); color: var(--purple); background: var(--purple-soft); }
+.board.focus-mode { display: flex; gap: 12px; }
+.board.focus-mode > .board-column { flex: 1 1 0; min-width: 120px; transition: flex-grow var(--dur-slow) var(--ease-out), border-color var(--dur-fast) var(--ease-out), background-color var(--dur-base) var(--ease-out); }
+.board.focus-mode > .board-column.focused { flex-grow: 4; min-width: 280px; border-color: color-mix(in srgb, var(--purple), var(--border) 50%); box-shadow: 0 0 0 3px color-mix(in srgb, var(--purple-soft) 80%, transparent); }
+.board-column.focused .column-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); align-content: start; }
+.board-column.focused .column-cards > :not(.task-card) { grid-column: 1 / -1; }
+.board-column.compact .column-header { padding-left: 12px; padding-right: 8px; }
+.board-column.compact .column-cards { gap: 6px; padding-top: 10px; }
+.task-row { width: 100%; min-height: 38px; display: flex; align-items: flex-start; gap: 8px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 8px; color: var(--ink); background: var(--surface); box-shadow: var(--shadow-sm); font-size: var(--text-xs); line-height: 1.4; text-align: left; cursor: grab; transition: border-color var(--dur-fast) var(--ease-out); }
+.task-row:hover, .task-row:focus-visible { border-color: var(--border-strong); }
+.task-row.dragging { opacity: .5; cursor: grabbing; }
+.task-row .priority-dot { margin: 5px 0 0; flex: 0 0 auto; }
+.task-row .claim-mini { margin-top: 1px; }
+.task-row-title { min-width: 0; flex: 1; display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+@media (prefers-reduced-motion: reduce) { .board.focus-mode > .board-column { transition: none; } }
+/* A compact column's whole header focuses it, leaving the name its full width. */
+.board-column.compact .column-header { position: relative; transition: background-color var(--dur-fast) var(--ease-out); }
+.board-column.compact .column-header:hover { background: var(--surface-hover); border-radius: 12px 12px 0 0; }
+.board-column.compact .column-focus-toggle { position: absolute; inset: 0; z-index: 1; width: auto; height: auto; margin: 0; border-radius: 12px 12px 0 0; background: transparent; }
+.board-column.compact .column-focus-toggle > span { display: none; }
+.board-column.compact .column-name { gap: 6px; }
