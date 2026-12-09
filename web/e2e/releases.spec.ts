@@ -1,93 +1,5 @@
-import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
-
-type Project = { id: string; key: string; name: string; slug: string };
-type Column = { id: string; name: string; semantic_state: string };
-type Release = {
-  id: string;
-  project_id: string;
-  name: string;
-  status: 'planned' | 'released';
-  version: number;
-};
-type Task = {
-  id: string;
-  key: string;
-  title: string;
-  project_id: string;
-  column_id: string;
-  version: number;
-  release_id?: string | null;
-};
-type Collection<T> = { data: T[]; next_cursor?: string | null };
-
-const e2eOrigin = new URL(process.env.HELM_E2E_BASE_URL || process.env.ROADMAP_E2E_BASE_URL || 'http://127.0.0.1:18080').origin;
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function mutationHeaders(version?: number): Record<string, string> {
-  return {
-    Origin: e2eOrigin,
-    'Content-Type': 'application/json',
-    'Idempotency-Key': `releases-e2e-${crypto.randomUUID()}`,
-    ...(version === undefined ? {} : { 'If-Match': `"v${version}"` })
-  };
-}
-
-async function json<T>(response: APIResponse, description: string): Promise<T> {
-  expect(response.ok(), `${description} returned HTTP ${response.status()}`).toBeTruthy();
-  return await response.json() as T;
-}
-
-async function createTask(
-  request: APIRequestContext,
-  project: Project,
-  column: Column,
-  title: string,
-  releaseId?: string
-): Promise<Task> {
-  return json<Task>(await request.post(`/api/v1/projects/${project.id}/tasks`, {
-    data: {
-      title,
-      column_id: column.id,
-      priority: 'normal',
-      ...(releaseId ? { release_id: releaseId } : {})
-    },
-    headers: mutationHeaders()
-  }), `create ${title}`);
-}
-
-async function createRelease(
-  request: APIRequestContext,
-  project: Project,
-  name: string
-): Promise<Release> {
-  return json<Release>(await request.post(`/api/v1/projects/${project.id}/releases`, {
-    data: { name },
-    headers: mutationHeaders()
-  }), `create ${name}`);
-}
-
-async function createBug(
-  request: APIRequestContext,
-  project: Project,
-  column: Column,
-  title: string,
-  releaseId?: string
-): Promise<Task> {
-  return json<Task>(await request.post(`/api/v1/projects/${project.id}/tasks`, {
-    data: {
-      title,
-      kind: 'bug',
-      column_id: column.id,
-      priority: 'normal',
-      bug: { actual_behavior: `Actual behavior for ${title}.` },
-      ...(releaseId ? { release_id: releaseId } : {})
-    },
-    headers: mutationHeaders()
-  }), `create ${title}`);
-}
+import { expect, test, type Page } from '@playwright/test';
+import { createBug, createRelease, createTask, escapeRegExp, json, mutationHeaders, type Collection, type Column, type Project, type Release, type Task } from './support/releasesFixture';
 
 async function expectReleaseFormLayout(page: Page): Promise<void> {
   const dialog = page.getByRole('dialog', { name: 'Create a focus' });
@@ -222,17 +134,27 @@ test('plans, filters, completes, and reopens a dependency-aware focus', async ({
   await page.locator('.release-page-heading').getByRole('button', { name: /Refresh/ }).click();
   await expect(page.getByText('Ready', { exact: true })).toBeVisible();
 
+  // A focus whose direct work is all done settles into the collapsed stack
+  // beneath live focus, both before and after it is completed.
   const releaseRow = page.locator(`[data-release-id="${release!.id}"]`);
+  const settled = page.locator('details.release-settled');
+  await expect(settled.locator('summary')).toContainText('1 ready to complete');
+  await expect(releaseRow).toBeHidden();
+  await settled.locator('summary').click();
+  await expect(releaseRow.getByText('Ready to complete', { exact: true })).toBeVisible();
   await releaseRow.getByRole('button', { name: 'Complete focus', exact: true }).click();
   const completeDialog = page.getByRole('alertdialog', { name: `Complete ${releaseName}?` });
   await completeDialog.getByRole('button', { name: 'Complete focus' }).click();
   await expect(releaseRow.getByText('Completed', { exact: true })).toBeVisible();
+  await expect(settled.locator('summary')).toContainText('1 completed');
 
   await releaseRow.getByRole('button', { name: 'Reopen focus', exact: true }).click();
   const reopenDialog = page.getByRole('dialog', { name: `Reopen ${releaseName}` });
   await reopenDialog.getByLabel('Reason').fill('One final validation item needs to join the focus.');
   await reopenDialog.getByRole('button', { name: 'Reopen focus' }).click();
-  await expect(releaseRow.getByText('Active', { exact: true })).toBeVisible();
+  // Reopened but with every direct task still done, it settles as ready.
+  await expect(releaseRow.getByText('Ready to complete', { exact: true })).toBeVisible();
+  await expect(settled.locator('summary')).toContainText('1 ready to complete');
 });
 
 test('does not inherit a completed focus filter when creating tasks or bugs', async ({ page, request }) => {

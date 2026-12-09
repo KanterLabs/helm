@@ -5,6 +5,17 @@ User-visible changes after v0.2.2 belong here, newest first. Latest release:
 
 ## Features
 
+- **Faster board loading:** opening a project board no longer slows down as
+  the whole workspace grows. Each card's parent is now read by its ID instead
+  of scanning every task, and dependency counts always use their indexes.
+  A 1,000-card board loads its columns about 2–4× faster, with larger gains on
+  bigger databases. Boards also use the full width of wide screens.
+
+- **Finished focus settles:** on the Focus page, completed focus and active
+  focus whose direct tasks are all done collapse into one **Settled** stack
+  beneath live work. Ready focus can be completed straight from the stack, and
+  completed focus can be reopened there.
+
 - **Branches view:** a project with a selected GitHub repository gets a
   **Branches** page in its sidebar group. Every branch is drawn against `main`:
   it forks from the main line where it fell behind, and each dot is a commit

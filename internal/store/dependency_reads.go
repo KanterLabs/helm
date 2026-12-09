@@ -114,7 +114,10 @@ func (s *Store) populateTaskDependencySummaries(ctx context.Context, tasks []Tas
 	}
 	// The candidate list is repeated for each aggregate and the final task
 	// selection. This keeps the grouped work bounded to the requested page
-	// rather than scanning all historical graph rows.
+	// rather than scanning all historical graph rows. CROSS JOIN pins SQLite's
+	// join order so each aggregate is driven by the task_dependencies indexes;
+	// without planner statistics SQLite otherwise drives direct_dependents from
+	// the project index and scans every project task once per page row.
 	args := make([]any, 0, len(ids)*3)
 	for repeat := 0; repeat < 3; repeat++ {
 		for _, id := range ids {
@@ -126,9 +129,9 @@ func (s *Store) populateTaskDependencySummaries(ctx context.Context, tasks []Tas
 		       COUNT(1) AS prerequisite_count,
 		       SUM(CASE WHEN prerequisite.completed_at IS NULL OR prerequisite_column.semantic_state <> 'completed' THEN 1 ELSE 0 END) AS unmet_prerequisite_count
 		FROM task_dependencies td
-		JOIN tasks source ON source.id=td.task_id AND source.deleted_at IS NULL
-		JOIN tasks prerequisite ON prerequisite.id=td.prerequisite_task_id
-		JOIN columns prerequisite_column ON prerequisite_column.id=prerequisite.column_id
+		CROSS JOIN tasks source ON source.id=td.task_id AND source.deleted_at IS NULL
+		CROSS JOIN tasks prerequisite ON prerequisite.id=td.prerequisite_task_id
+		CROSS JOIN columns prerequisite_column ON prerequisite_column.id=prerequisite.column_id
 		WHERE td.task_id IN (` + strings.Join(placeholders, ",") + `)
 		  AND prerequisite.deleted_at IS NULL
 		  AND prerequisite.project_id=source.project_id
@@ -137,8 +140,8 @@ func (s *Store) populateTaskDependencySummaries(ctx context.Context, tasks []Tas
 		SELECT td.prerequisite_task_id,
 		       COUNT(1) AS dependent_count
 		FROM task_dependencies td
-		JOIN tasks prerequisite ON prerequisite.id=td.prerequisite_task_id AND prerequisite.deleted_at IS NULL
-		JOIN tasks dependent ON dependent.id=td.task_id
+		CROSS JOIN tasks prerequisite ON prerequisite.id=td.prerequisite_task_id AND prerequisite.deleted_at IS NULL
+		CROSS JOIN tasks dependent ON dependent.id=td.task_id
 		WHERE td.prerequisite_task_id IN (` + strings.Join(placeholders, ",") + `)
 		  AND dependent.deleted_at IS NULL
 		  AND dependent.project_id=prerequisite.project_id
