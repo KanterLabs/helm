@@ -147,6 +147,11 @@ and takes "deployed" evidence from native admission receipts instead of a CI
 deploy job. Until then promotions stay plain pull requests, as #64 and #67
 were.
 
+Progress: `release-status` reads Gitea (2026-12-09). It takes deployed state
+from the Gitea `deploy` job, its evidence artifact and the live sites; see
+[Checking beta and production](RELEASING.md#checking-beta-and-production).
+`prepare-release` and `finish-release` have not moved yet.
+
 ## Failure cases
 
 Written before implementation. Each becomes a check, canary or test. The
