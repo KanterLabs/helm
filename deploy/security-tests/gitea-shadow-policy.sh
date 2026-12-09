@@ -12,6 +12,14 @@ python3 "$DEPLOY_DIR/test-gitea-ci-policy.py" "$GITEA_WORKFLOW"
 python3 "$DEPLOY_DIR/security-tests/test_gitea_ci_policy.py" --artifact "$fixture/gitea-ci-policy-proofs.json"
 bash -n "$GITEA_PREPARE"
 
+# Gitea -> Coolify deploys (docs/GITEA_AUTODEPLOY_FAILURES.md): deploy.yml is
+# the only workflow with secrets; push-only, two scoped secrets, CI-gated.
+python3 "$DEPLOY_DIR/test-gitea-deploy-policy.py" "$ROOT_DIR/.gitea/workflows/deploy.yml"
+for proofs in test_gitea_deploy_policy test_coolify_autodeploy test_gitea_ci_gate; do
+	python3 "$DEPLOY_DIR/security-tests/$proofs.py" 2>&1 | tail -n 1 | grep -qx OK || fail "$proofs failed"
+done
+bash -n "$ROOT_DIR/.gitea/scripts/publish-image.sh"
+
 # The shared composite keeps uploading on GitHub unless a caller opts out.
 contains "default: 'true'" "$BROWSER_ACTION"
 count_contains 1 "if: always() && inputs.upload-evidence == 'true'" "$BROWSER_ACTION"
