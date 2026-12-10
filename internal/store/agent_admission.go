@@ -177,7 +177,7 @@ func admitAgentWorkTx(ctx context.Context, tx dependencySQL, projectID, actorID,
 			added = 0
 		}
 	}
-	if err := checkAgentAdmissionActiveTask(ctx, tx, actorID, tokenID, task.ID); err != nil {
+	if err := checkAgentAdmissionActiveTask(ctx, tx, projectID, actorID, tokenID, task.ID); err != nil {
 		return noAdmission, err
 	}
 	if input.Title == nil && task.Assignee != actorID && task.ClaimedBy != actorID {

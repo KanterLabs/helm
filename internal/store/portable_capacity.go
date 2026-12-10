@@ -30,31 +30,29 @@ func checkPortableActiveCapacity(ctx context.Context, q portableSQL, plan portab
 		return nil
 	}
 
-	existingProjects := make(map[string]bool)
-	liveProjects := make(map[string]bool)
+	liveExistingProjects := make(map[string]bool)
 	for _, project := range plan.projects {
-		if added[project.id] == 0 {
+		if project.create || added[project.id] == 0 {
 			continue
 		}
-		live := project.source.ArchivedAt == nil
-		if !project.create {
-			if err := checkProjectActiveCapacityTx(ctx, q, project.id, added[project.id]); err != nil {
-				return err
-			}
-			if err := q.QueryRowContext(ctx, `SELECT archived_at IS NULL FROM projects WHERE id=?`, project.id).Scan(&live); err != nil {
-				return err
-			}
-			existingProjects[project.id] = true
+		if err := checkProjectActiveCapacityTx(ctx, q, project.id, added[project.id]); err != nil {
+			return err
 		}
-		liveProjects[project.id] = live
+		var live bool
+		if err := q.QueryRowContext(ctx, `SELECT archived_at IS NULL FROM projects WHERE id=?`, project.id).Scan(&live); err != nil {
+			return err
+		}
+		liveExistingProjects[project.id] = live
 	}
 	if err := requireLegacyActivePlacementTx(ctx, q, plan.options.ActorID); err != nil {
 		return err
 	}
 
-	claimedInExistingProject := make(map[string]bool)
+	type projectAgent struct{ projectID, agentID string }
+	importedClaims := make(map[projectAgent]bool)
 	for _, task := range plan.tasks {
-		if !task.create || !activeColumns[task.columnID] || !liveProjects[task.projectID] || task.claimedBy == nil || task.claimExpiresAt == nil {
+		if !task.create || !liveExistingProjects[task.projectID] || !activeColumns[task.columnID] ||
+			task.claimedBy == nil || task.claimExpiresAt == nil {
 			continue
 		}
 		var activeAgentClaim bool
@@ -65,16 +63,13 @@ func checkPortableActiveCapacity(ctx context.Context, q portableSQL, plan portab
 		if !activeAgentClaim {
 			continue
 		}
-		existing := existingProjects[task.projectID]
-		otherExisting, seen := claimedInExistingProject[*task.claimedBy]
-		if seen && (existing || otherExisting) {
+		claim := projectAgent{task.projectID, *task.claimedBy}
+		if importedClaims[claim] {
 			return checkAgentAlreadyActive(true)
 		}
-		claimedInExistingProject[*task.claimedBy] = existing
-		if existing {
-			if err := checkAgentActiveTaskTx(ctx, q, *task.claimedBy, task.id); err != nil {
-				return err
-			}
+		importedClaims[claim] = true
+		if err := checkAgentActiveTaskTx(ctx, q, task.projectID, *task.claimedBy, task.id); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -132,7 +132,7 @@ func (s *Store) AgentAdmissionEligibility(ctx context.Context, projectID, actorI
 	}
 	items, err := agentAdmissionSuggestions(ctx, tx, projectID, actorID, true, "")
 	if errors.Is(err, ErrAgentAlreadyActive) {
-		err = checkAgentAdmissionActiveTask(ctx, tx, actorID, tokenID, "")
+		err = checkAgentAdmissionActiveTask(ctx, tx, projectID, actorID, tokenID, "")
 	}
 	return AgentAdmissionEligibility{Tasks: items}, err
 }
@@ -167,7 +167,8 @@ func agentAdmissionSuggestions(ctx context.Context, q dependencySQL, projectID, 
 		AND NOT `+admissionUnmetPrerequisites+`
 		AND (NOT ? OR NOT EXISTS(
 			SELECT 1 FROM tasks held JOIN columns hc ON hc.id=held.column_id JOIN projects hp ON hp.id=held.project_id
-			WHERE held.claimed_by=? AND held.id<>t.id AND held.deleted_at IS NULL AND held.completed_at IS NULL
+			WHERE held.project_id=t.project_id AND held.claimed_by=? AND held.id<>t.id
+				AND held.deleted_at IS NULL AND held.completed_at IS NULL
 			AND julianday(held.claim_expires_at)>julianday('now')
 			AND hp.archived_at IS NULL AND hc.archived_at IS NULL AND hc.semantic_state='active'
 		))
@@ -193,7 +194,7 @@ func agentAdmissionSuggestions(ctx context.Context, q dependencySQL, projectID, 
 		return nil, err
 	}
 	if len(items) == 0 && checkAgentCapacity {
-		if err := checkAgentActiveTaskTx(ctx, q, actorID, ""); err != nil {
+		if err := checkAgentActiveTaskTx(ctx, q, projectID, actorID, ""); err != nil {
 			return nil, err
 		}
 		if projectCapacityErr != nil {
@@ -203,21 +204,21 @@ func agentAdmissionSuggestions(ctx context.Context, q dependencySQL, projectID, 
 	return items, nil
 }
 
-func checkAgentAdmissionActiveTask(ctx context.Context, q dependencySQL, actorID, tokenID, taskID string) error {
-	err := checkAgentActiveTaskTx(ctx, q, actorID, taskID)
+func checkAgentAdmissionActiveTask(ctx context.Context, q dependencySQL, projectID, actorID, tokenID, taskID string) error {
+	err := checkAgentActiveTaskTx(ctx, q, projectID, actorID, taskID)
 	if !errors.Is(err, ErrAgentAlreadyActive) {
 		return err
 	}
 	rows, readErr := q.QueryContext(ctx, `SELECT p.key || '-' || t.number
 		FROM tasks t JOIN projects p ON p.id=t.project_id JOIN columns c ON c.id=t.column_id
 		JOIN tokens k ON k.id=? AND k.actor_id=t.claimed_by
-		WHERE t.claimed_by=? AND t.id<>? AND p.archived_at IS NULL
+		WHERE p.id=? AND t.claimed_by=? AND t.id<>? AND p.archived_at IS NULL
 		AND `+activeCardPredicate+` AND `+admissionActiveClaim+`
 		AND EXISTS (SELECT 1 FROM json_each(k.scopes) WHERE value='tasks:read')
 		AND (json_array_length(k.project_ids)=0 OR EXISTS (SELECT 1 FROM json_each(k.project_ids) WHERE value=p.id))
 		AND (NOT EXISTS (SELECT 1 FROM actor_projects ap WHERE ap.actor_id=t.claimed_by)
 			OR EXISTS (SELECT 1 FROM actor_projects ap WHERE ap.actor_id=t.claimed_by AND ap.project_id=p.id))
-		ORDER BY p.key, t.number LIMIT 10`, tokenID, actorID, taskID)
+		ORDER BY p.key, t.number LIMIT 10`, tokenID, projectID, actorID, taskID)
 	if readErr != nil {
 		return readErr
 	}
