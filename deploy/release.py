@@ -11,6 +11,7 @@ import sys
 
 from release_finish import finish
 from release_prepare import prepare
+from release_status import status
 from release_support import ReleaseError, Runtime
 
 
@@ -32,25 +33,10 @@ def publish_beta(runtime):
     print('Wait for beta CI/deployment, then run make prepare-release VERSION=vX.Y.Z.')
 
 
-def status(runtime):
-    for branch, lane in [('beta', 'beta'), ('main', 'production')]:
-        sha = runtime.pair(branch)
-        print(branch + ': ' + sha)
-        try:
-            runtime.deployed(lane, sha)
-            print('  CI passed; exact revision is deployed and ready.')
-        except ReleaseError as error:
-            print('  Not ready: ' + str(error))
-    print('\n1. make publish-beta                 # publish committed local work to both remotes')
-    print('2. make prepare-release VERSION=vX.Y.Z # prepare version/notes and a PR into main')
-    print('3. Review backup/compatibility evidence and merge the PR after checks pass.')
-    print('4. make finish-release VERSION=vX.Y.Z  # verify production and publish the version')
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser('status', help='show remote, CI and deployed revisions')
+    commands.add_parser('status', help='show Gitea CI, deploy and live revisions for beta and production')
     commands.add_parser('beta', help='publish clean committed local HEAD to beta on both hosts')
     preparation = commands.add_parser('prepare', help='prepare a versioned release PR into main')
     preparation.add_argument('version')
@@ -59,7 +45,8 @@ def main():
     publication = commands.add_parser('finish', help='publish the version after its main deployment succeeds')
     publication.add_argument('version')
     args = parser.parse_args()
-    if not os.environ.get('GITEA_TOKEN'):
+    # Status reads only public Gitea data, so it never starts the secret helper.
+    if args.command != 'status' and not os.environ.get('GITEA_TOKEN'):
         helper = Path.home() / '.codex/hooks/infisical_access.py'
         if not helper.is_file():
             parser.error('Install the Infisical access helper or inject GITEA_TOKEN into this process')

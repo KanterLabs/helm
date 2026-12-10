@@ -23,10 +23,6 @@ type Server struct {
 	Cfg             config.Config
 	Codex           CodexAccountService
 	openAIDecisions *decisions.Service
-	// GitHub services keep remote evidence and background audit execution
-	// separate from ordinary task reads and the external audit submission API.
-	Github       *GithubService
-	GithubAudits *GithubAuditService
 	// BetaSwitch is an injected client for the root-owned beta switch broker.
 	// The HTTP layer never invokes deployment commands or accesses release
 	// paths directly.
@@ -80,7 +76,6 @@ func NewWithBetaSwitch(s *store.Store, manager *auth.Manager, cfg config.Config,
 		codexManager = codexManagers[0]
 	}
 	server := &Server{Store: s, Auth: manager, Cfg: cfg, Codex: codexManager, BetaSwitch: betaClient, betaSwitchIdem: make(map[string]betaSwitchReplay), mutationLimiter: newDefaultMutationRateLimiter(), agentRequestLimiter: newDefaultAgentRequestLimiter(), bearerCredentialLimiter: newDefaultBearerCredentialLimiter(), bodyBufferPool: processBodyBufferPool, bearerAuthSlots: processBearerAuthSlots, metrics: newMetricsRegistry(), adminActivity: newAdminActivityTracker(), projectIntelligenceCache: make(map[string]projectIntelligenceCacheEntry), projectIntelligenceRunning: make(map[string]bool)}
-	server.configureGithubServices()
 	server.startAttachmentRuntime()
 	server.openAIDecisions = decisions.New(cfg.DB+".openai-decisions", cfg.PublicOrigin, os.Getenv("HELM_OPENAI_DECISIONS_TEST_ORIGIN"))
 	return server

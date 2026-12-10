@@ -5,8 +5,10 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import io
 import threading
 import urllib.parse
+import zipfile
 
 from policy_fixture import authorization
 
@@ -45,6 +47,11 @@ class World:
         self.beta_ready = self.ref('mirror', 'beta')
         self.production_ready = self.ref('mirror', 'main')
         self.ci_status = 'completed'
+        # Gitea status fixture: per-job commit states, live sites and deploy evidence.
+        self.gitea_jobs = {job: 'success' for job in ['checks', 'browser', 'race', 'container', 'deploy']}
+        self.gitea_down = False
+        self.sites_down = False
+        self.evidence = 'deployed'  # or 'missing', 'failed', 'wrong-lane', 'off-host'
         self.prs, self.github_releases, self.gitea_releases, self.calls = [], [], [], []
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), self.handler())
         self.url = f'http://127.0.0.1:{self.server.server_port}'
@@ -103,10 +110,23 @@ runpy.run_path({str(source / 'deploy/release.py')!r},run_name='__main__')
                           '--format=%(refname:short) %(objectname)', 'refs/heads')
         return dict(line.split() for line in output.splitlines())
 
-    def command(self, *args):
+    def command(self, *args, env=None):
         return subprocess.run([sys.executable, str(self.launcher), *args], cwd=self.checkout,
-                              env={**self.env, 'PATH': str(self.bin) + ':' + self.env['PATH']},
+                              env={**(env or self.env), 'PATH': str(self.bin) + ':' + self.env['PATH']},
                               capture_output=True, text=True, timeout=30)
+
+    def deployment(self, sha):
+        lane = 'beta' if sha == self.ref('canonical', 'beta') else 'production'
+        value = {'image': 'gitea.home.shanekanterman.dev/kanterlabs/helm@sha256:' + 'b' * 64,
+                 'lane': lane, 'revision': sha, 'service_uuid': 'fixture-' + lane, 'status': 'deployed'}
+        if self.evidence == 'failed':
+            value['status'] = 'failed-recovery-verified'
+        if self.evidence == 'wrong-lane':
+            value['lane'] = 'production' if lane == 'beta' else 'beta'
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, 'w') as output:
+            output.writestr('deployment.json', json.dumps(value))
+        return archive.getvalue()
 
     def merge_release(self, version):
         target = self.root / 'merge'
@@ -133,9 +153,42 @@ runpy.run_path({str(source / 'deploy/release.py')!r},run_name='__main__')
                 self.end_headers()
                 self.wfile.write(body)
 
+            def raw(self, status, body=b'', headers=()):
+                self.send_response(status)
+                for name, value in headers:
+                    self.send_header(name, value)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
             def do_GET(self):
-                path = urllib.parse.urlsplit(self.path).path
-                if path.startswith('/beta/') or path.startswith('/production/'):
+                parts = urllib.parse.urlsplit(self.path)
+                path, query = parts.path, urllib.parse.parse_qs(parts.query)
+                if path.startswith('/gitea/commits/') and path.endswith('/status'):
+                    if world.gitea_down:
+                        self.respond({'message': 'unavailable'}, 500)
+                        return
+                    self.respond({'statuses': [{'context': f'Helm CI / {job} (push)', 'status': state,
+                        'target_url': f'/KanterLabs/helm/actions/runs/7/jobs/{index}'}
+                        for index, (job, state) in enumerate(world.gitea_jobs.items()) if state is not None]})
+                elif path == '/gitea/actions/artifacts':
+                    name = query['name'][0]
+                    if world.evidence == 'missing':
+                        self.respond({'artifacts': [], 'total_count': 0})
+                        return
+                    sha = name.removeprefix('helm-deploy-')
+                    link = (f'https://elsewhere.invalid/{sha}.zip' if world.evidence == 'off-host'
+                            else f'{world.url}/gitea/actions/artifacts/{sha}/zip')
+                    self.respond({'artifacts': [{'id': 1, 'name': name, 'expired': False,
+                        'created_at': '2026-12-09T00:00:00Z', 'archive_download_url': link}], 'total_count': 1})
+                elif path.startswith('/gitea/actions/artifacts/') and path.endswith('/zip'):
+                    # Gitea redirects to a signed raw URL under the same artifact path.
+                    self.raw(302, headers=[('Location', world.url + path + '/raw?sig=fixture')])
+                elif path.startswith('/gitea/actions/artifacts/') and path.endswith('/zip/raw'):
+                    self.raw(200, world.deployment(path.split('/')[4]), [('Content-Type', 'application/zip')])
+                elif world.sites_down and (path.startswith('/beta/') or path.startswith('/production/')):
+                    self.respond({'status': 'down'}, 503)
+                elif path.startswith('/beta/') or path.startswith('/production/'):
                     sha = world.beta_ready if path.startswith('/beta/') else world.production_ready
                     self.respond({'service': 'helm', 'status': 'ok', 'ready': True, 'revision': sha})
                 elif path.startswith('/gitea/releases/tags/'):

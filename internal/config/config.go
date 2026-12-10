@@ -67,10 +67,6 @@ type Config struct {
 	CoolifyIntake CoolifyIntake
 	// PublicEndpoints configures Cloudflare-tunnel public webhook endpoints.
 	PublicEndpoints PublicEndpoints
-	// GitHub credentials are read only by the optional read-only provider.
-	GitHubEnabled      bool
-	GitHubTokenFile    string
-	GitHubRepositories []string
 }
 
 func FromEnv() (Config, error) {
@@ -275,9 +271,6 @@ func FromEnv() (Config, error) {
 		c.LunaDisabled = !parsed
 	}
 	if err := attachmentLimitsFromEnv(&c); err != nil {
-		return Config{}, err
-	}
-	if err := githubFromEnv(&c); err != nil {
 		return Config{}, err
 	}
 	return validateEnvironment(c, tailnetAllowedPeers)

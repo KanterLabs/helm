@@ -90,7 +90,7 @@
   .filter-group { gap: 7px; scrollbar-width: none; }
   .filter-group select { height: 44px; flex: 0 0 142px; }
   .clear-filters { min-height: 44px; padding: 0 8px; }
-  .board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(min(340px, calc(100vw - 32px)), 1fr); gap: 12px; margin-right: -14px; overflow-x: auto; padding: 2px 14px 16px 0; scroll-snap-type: x mandatory; }
+  .board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(min(340px, calc(100vw - 32px)), 1fr); gap: 12px; margin-right: -14px; overflow-x: auto; padding: 2px 14px 4px 0; scroll-snap-type: x mandatory; }
   .board-column { scroll-margin-top: calc(70px + env(safe-area-inset-top)); scroll-snap-align: start; }
   .column-header { position: relative; z-index: 2; min-height: 52px; border-radius: 12px 12px 0 0; background: color-mix(in srgb, var(--surface-muted) 94%, transparent); backdrop-filter: blur(10px); }
   .column-cards { min-height: 0; }

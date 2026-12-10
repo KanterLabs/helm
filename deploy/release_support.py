@@ -145,6 +145,26 @@ class Runtime:
         except (OSError, ValueError):
             raise ReleaseError('Release service is unreachable or returned invalid JSON') from None
 
+    def request_bytes(self, url, limit, *, redirect_prefix=None):
+        """Unauthenticated bounded download, for public artifacts such as deploy evidence.
+
+        Follows at most one redirect, and only to a URL under redirect_prefix.
+        """
+        try:
+            request = urllib.request.Request(url, headers={'User-Agent': 'helm-release/1'})
+            with urllib.request.build_opener(NoRedirect).open(request, timeout=20) as response:
+                payload = response.read(limit + 1)
+        except urllib.error.HTTPError as error:
+            location = error.headers.get('Location', '') if error.code in (301, 302, 303, 307, 308) else ''
+            if redirect_prefix and location.startswith(redirect_prefix):
+                return self.request_bytes(location, limit)
+            raise ReleaseError(f'Release service returned HTTP {error.code}') from None
+        except OSError:
+            raise ReleaseError('Release service is unreachable') from None
+        if len(payload) > limit:
+            raise ReleaseError('Release service returned an oversized response')
+        return payload
+
     def gitea(self, path, **kwargs):
         return self.request(GITEA_API + path, authenticated=True, **kwargs)
 

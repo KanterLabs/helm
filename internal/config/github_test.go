@@ -1,33 +1,32 @@
 package config
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
-func TestGitHubEnvironment(t *testing.T) {
-	t.Setenv("HELM_GITHUB_ENABLED", "true")
-	t.Setenv("HELM_GITHUB_TOKEN_FILE", "/missing/protected-token")
-	t.Setenv("HELM_GITHUB_REPOSITORIES", "KanterLabs/helm, example/repo,KanterLabs/helm")
-	c := Config{}
-	if err := githubFromEnv(&c); err != nil {
+// Failure modes: retired environment values may break startup, reactivate a
+// provider, or leak into the effective configuration. Invalid legacy values
+// must be ignored and produce exactly the ordinary configuration.
+func TestRetiredGithubEnvironmentIgnored(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("HELM_PUBLIC_ORIGIN", "http://localhost:8080")
+	names := []string{"HELM_GITHUB_ENABLED", "HELM_GITHUB_TOKEN_FILE", "HELM_GITHUB_REPOSITORIES", "HELM_GITHUB_APP_CLIENT_ID", "HELM_GITHUB_APP_SLUG", "HELM_GITHUB_STATE_DIR"}
+	for _, name := range names {
+		t.Setenv(name, "")
+	}
+	baseline, err := FromEnv()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.GitHubEnabled || c.GitHubTokenFile != "/missing/protected-token" || len(c.GitHubRepositories) != 2 {
-		t.Fatalf("unexpected settings: %+v", c)
+	for _, name := range names {
+		t.Setenv(name, "invalid legacy value\n")
 	}
-	t.Setenv("HELM_GITHUB_REPOSITORIES", "https://attacker.invalid/repo")
-	if err := githubFromEnv(&c); err == nil {
-		t.Fatal("accepted URL as repository")
-	}
-}
-
-func TestGitHubEnvironmentMissingTokenDoesNotFail(t *testing.T) {
-	t.Setenv("HELM_GITHUB_ENABLED", "true")
-	t.Setenv("HELM_GITHUB_TOKEN_FILE", "")
-	t.Setenv("HELM_GITHUB_REPOSITORIES", "example/repo")
-	if err := githubFromEnv(&Config{}); err != nil {
+	got, err := FromEnv()
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HELM_GITHUB_ENABLED", "not-bool")
-	if err := githubFromEnv(&Config{}); err == nil {
-		t.Fatal("accepted bad boolean")
+	if !reflect.DeepEqual(got, baseline) {
+		t.Fatal("legacy GitHub environment changed configuration")
 	}
 }

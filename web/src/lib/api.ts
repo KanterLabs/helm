@@ -6,10 +6,10 @@ import { createTasksApi } from './api/tasks';
 import { ticketsApi } from './api/tickets';
 import { intakeApi } from './api/intake';
 import { attachmentsApi } from './api/attachments';
+import { pullRequestsApi } from './api/pullRequests';
 import { activityApi } from './api/activity';
 import { createViewsApi } from './api/views';
 import { auditsApi } from './api/audits';
-import { githubApi } from './api/github';
 import { membershipApi } from './api/membership';
 import { decisionsApi } from './api/decisions';
 import { collectPages } from './api/client';
@@ -31,9 +31,9 @@ export const api = {
   ...intakeApi,
   ...activityApi,
   ...attachmentsApi,
+  ...pullRequestsApi,
   ...createViewsApi((): ReturnType<typeof createViewsApi> => api),
   ...auditsApi,
-  ...githubApi,
   ...membershipApi,
   ...decisionsApi
 };

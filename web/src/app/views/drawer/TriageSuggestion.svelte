@@ -30,7 +30,7 @@
   let error = $state('');
   let status = $state('');
   const blocked = $derived(drawer.drawerLoading || drawer.drawerSaving || drawer.drawerTaskDraftDirty ||
-    drawer.checklistPending || drawer.taskActionLoading === task.id);
+    drawer.pullRequestPending || drawer.checklistPending || drawer.taskActionLoading === task.id);
   const stale = $derived(suggestion !== null && suggestion.task_version !== task.version);
 
   onMount(() => {

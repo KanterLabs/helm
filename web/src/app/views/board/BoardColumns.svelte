@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { tick } from 'svelte';
   import { isBugIntake } from '../../../lib/bugIntake';
   import { openBugModal } from '../../bugModal';
   // Board columns, cards, drag and drop and quick add.
@@ -9,9 +10,8 @@
   import AgentPulse from '../../../lib/components/AgentPulse.svelte';
   import BoardCardActions from '../../../lib/components/BoardCardActions.svelte';
   import BoardOverflowNavigation from '../../../lib/components/BoardOverflowNavigation.svelte';
-  import type { BoardOverflowDirection, BoardOverflowState } from '../../../lib/boardOverflowNavigation';
+  import { prefersReducedMotion, type BoardOverflowDirection, type BoardOverflowState } from '../../../lib/boardOverflowNavigation';
   import TaskDependencyStatus from '../../../lib/components/TaskDependencyStatus.svelte';
-  import PullRequestBadge from '../../../lib/components/github/PullRequestBadge.svelte';
   import { dependencyBlocked } from '../../../lib/dependencies';
   import { hierarchyBadgeLabel } from '../../../lib/hierarchy';
   import { actorId, actorName, formatDate } from '../../../lib/state';
@@ -23,6 +23,7 @@
   import { boardRenderLimit, priorityLabels } from '../../constants';
   import { openTask } from '../../drawer/open';
   import { board } from '../../state/board.svelte';
+  import { boardFocus, focusedColumnId, setFocusedColumn } from '../../state/boardFocus.svelte';
   import { bulk } from '../../state/bulk.svelte';
   import { creation } from '../../state/creation.svelte';
   import { drawer } from '../../state/drawer.svelte';
@@ -36,6 +37,41 @@
 
   // Rendered only while workspace.activeProject is set (guarded by the parent).
   const boardProject = $derived(workspace.activeProject!);
+  // One column is always focused on wider screens ('' on phones): it grows into a card grid and the rest narrow.
+  const focusId = $derived(focusedColumnId(boardProject.id, board.sortedColumns));
+
+  let scroller = $state<HTMLElement>();
+
+  function revealFocusedColumn(behavior: ScrollBehavior, moveKeyboardFocus = false) {
+    const column = scroller?.querySelector<HTMLElement>(':scope > .board-column.focused');
+    if (!scroller || !column) return;
+    const view = scroller.getBoundingClientRect();
+    const box = column.getBoundingClientRect();
+    const left = scroller.scrollLeft + box.left - view.left;
+    scroller.scrollTo({ left, behavior });
+    if (moveKeyboardFocus) column.querySelector('h2')?.focus({ preventScroll: true });
+  }
+
+  // When a project's board first renders, bring its focused column (In progress
+  // by default) into view instead of leaving it past the board's right edge.
+  let revealedProject = '';
+  $effect(() => {
+    const projectId = boardProject.id;
+    if (!scroller || !focusId || board.boardLoading || projectId === revealedProject) return;
+    revealedProject = projectId;
+    revealFocusedColumn('auto');
+  });
+
+  async function focusColumn(columnId: string) {
+    const projectId = boardProject.id;
+    setFocusedColumn(projectId, columnId);
+    await tick();
+    // The header button disappears after selection. Move focus to the heading
+    // while scrolling only the board's horizontal axis.
+    if (boardProject.id === projectId && focusId === columnId) {
+      revealFocusedColumn(prefersReducedMotion() ? 'auto' : 'smooth', true);
+    }
+  }
 </script>
 
 {#if board.boardLoading && !board.tasks.length}
@@ -44,7 +80,7 @@
   <div class="empty-state board-empty"><div class="empty-icon">◇</div><h2>Your board is almost ready</h2><p>Columns will appear here once this project has been initialized.</p><button class="button primary" type="button" on:click={() => loadBoard()}>Refresh board</button></div>
 {:else}
   <BoardOverflowNavigation label={`${boardProject.name} board columns`} onChange={onOverflow}>
-  <section class="board" data-board-overflow-scroll use:boardCardHeight aria-label={`${boardProject.name} board`}>
+  <section class="board" class:focus-mode={Boolean(focusId)} data-board-overflow-scroll bind:this={scroller} use:boardCardHeight={{ fillViewport: true }} aria-label={`${boardProject.name} board`}>
     {#each board.sortedColumns as column (column.id)}
     {@const orderingGate = makeBoardOrderingGate({
       criteriaTransition: board.boardCriteriaTransition,
@@ -64,14 +100,17 @@
       class="board-column"
       class:bug-intake={isBugIntake(column)}
       class:drop-target={board.dragOverColumnId === column.id}
+      class:focused={focusId === column.id}
+      class:unfocused={Boolean(focusId) && focusId !== column.id}
       aria-label={`${column.name} column`}
       data-active-column={column.semantic_state === 'active' ? '' : undefined}
+      data-column-id={column.id}
       aria-dropeffect="move"
       on:dragover={(event) => dragOverColumn(event, column.id)}
       on:dragleave={(event) => dragLeaveColumn(event, column.id)}
       on:drop={(event) => dropTask(event, column.id)}
     >
-        <header class="column-header"><div class="column-name"><span class="column-dot" style={`--column-color: ${columnColor(column)}`}></span><h2 tabindex="-1">{column.name}</h2><span class="column-count">{board.tasksByColumn[column.id].length}{board.boardPages[column.id]?.nextCursor ? '+' : ''}</span></div></header>
+        <header class="column-header"><div class="column-name"><span class="column-dot" style={`--column-color: ${columnColor(column)}`}></span><h2 tabindex="-1">{column.name}</h2><span class="column-count">{board.tasksByColumn[column.id].length}{board.boardPages[column.id]?.nextCursor ? '+' : ''}</span></div>{#if !boardFocus.phone && focusId && focusId !== column.id}<button class="column-focus-toggle" type="button" aria-label={`Focus ${column.name} column`} title={`Focus ${column.name}`} on:click={() => focusColumn(column.id)}><span aria-hidden="true">⤢</span></button>{/if}</header>
         {#if isBugIntake(column)}<p class="bug-intake-hint">Review reports, then triage into Ready</p>{/if}
         <div class="column-progress"><span style={`width: ${Math.min(100, board.tasksByColumn[column.id].length * 4)}%; --column-color: ${columnColor(column)}`}></span></div>
         <div class="column-cards" use:columnScroll={{ scope: `${boardProject.id}:${board.boardCriteriaRevision}`, column: column.id, page: cardOffset, ready: !board.boardLoading }}>
@@ -101,7 +140,7 @@
                 </button>
                 {#if column.semantic_state === 'active' && board.expandedBoardTaskIds.has(task.id)}<ActiveTaskSummary {task} onCard />{/if}
                 {#if showAgentPulse(task)}<AgentPulse {task} now={live.pulseClock} actorLabel={agentLabelForTask(task)} compact />{/if}
-                <div class="task-card-footer"><button class="card-expand-toggle" type="button" aria-expanded={board.expandedBoardTaskIds.has(task.id)} aria-label={`${board.expandedBoardTaskIds.has(task.id) ? 'Hide' : 'Show'} details for ${task.key}`} on:click|stopPropagation={() => toggleBoardTaskExpanded(task.id)}><span class="card-expand-icon" aria-hidden="true"></span>Details</button><span class={`due-date ${taskDueClass(task)}`}>{#if task.due_at}<span aria-hidden="true">◷</span>{formatDate(task.due_at)}{/if}</span><PullRequestBadge {task} onOpen={() => openTask(task)} /><span class="card-footer-spacer"></span>{#if task.assignee}<span class="mini-avatar" title={`Assigned to ${actorName(task.assignee) || actorId(task.assignee)}`}>{(actorName(task.assignee) || actorId(task.assignee)).slice(0, 1).toUpperCase()}</span>{/if}{#if task.comment_count}<span class="comment-count" title={`${task.comment_count} comments`}>◌ {task.comment_count}</span>{/if}<BoardCardActions taskKey={task.key} actions={boardCardActions(task, orderedColumnTasks, orderingGate, drawer.taskActionLoading === task.id)} /></div>
+                <div class="task-card-footer"><button class="card-expand-toggle" type="button" aria-expanded={board.expandedBoardTaskIds.has(task.id)} aria-label={`${board.expandedBoardTaskIds.has(task.id) ? 'Hide' : 'Show'} details for ${task.key}`} on:click|stopPropagation={() => toggleBoardTaskExpanded(task.id)}><span class="card-expand-icon" aria-hidden="true"></span>Details</button><span class={`due-date ${taskDueClass(task)}`}>{#if task.due_at}<span aria-hidden="true">◷</span>{formatDate(task.due_at)}{/if}</span><span class="card-footer-spacer"></span>{#if task.assignee}<span class="mini-avatar" title={`Assigned to ${actorName(task.assignee) || actorId(task.assignee)}`}>{(actorName(task.assignee) || actorId(task.assignee)).slice(0, 1).toUpperCase()}</span>{/if}{#if task.comment_count}<span class="comment-count" title={`${task.comment_count} comments`}>◌ {task.comment_count}</span>{/if}<BoardCardActions taskKey={task.key} actions={boardCardActions(task, orderedColumnTasks, orderingGate, drawer.taskActionLoading === task.id)} /></div>
               </article>
             {/each}
           {/if}

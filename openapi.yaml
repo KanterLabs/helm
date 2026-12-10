@@ -146,17 +146,6 @@ x-helm-fragments:
   - openapi/paths/email-intake.yaml
   - openapi/paths/events.yaml
   - openapi/paths/export.yaml
-  - openapi/paths/github-artifact-refresh.yaml
-  - openapi/paths/github-artifact-summaries.yaml
-  - openapi/paths/github-artifacts.yaml
-  - openapi/paths/github-audit-authorizations.yaml
-  - openapi/paths/github-audit-apply.yaml
-  - openapi/paths/github-audit-evidence.yaml
-  - openapi/paths/github-audit-job.yaml
-  - openapi/paths/github-audit-start.yaml
-  - openapi/paths/github-branches.yaml
-  - openapi/paths/github-integration.yaml
-  - openapi/paths/github-selection.yaml
   - openapi/paths/hooks-tickets-email.yaml
   - openapi/paths/hooks-tickets.yaml
   - openapi/paths/import-trello.yaml
@@ -206,6 +195,7 @@ x-helm-fragments:
   - openapi/paths/tasks-agent-notes.yaml
   - openapi/paths/tasks-ancestors.yaml
   - openapi/paths/tasks-block.yaml
+  - openapi/paths/tasks-pull-requests.yaml
   - openapi/paths/tasks-triage-suggestion.yaml
   - openapi/paths/tasks-checklist.yaml
   - openapi/paths/tasks-children.yaml
@@ -262,12 +252,7 @@ x-helm-fragments:
   - openapi/schemas/email-intake.yaml
   - openapi/schemas/errors.yaml
   - openapi/schemas/events.yaml
-  - openapi/schemas/github-artifacts.yaml
-  - openapi/schemas/github-audit-authorizations.yaml
   - openapi/schemas/github-audit-evidence.yaml
-  - openapi/schemas/github-audit-jobs.yaml
-  - openapi/schemas/github-branches.yaml
-  - openapi/schemas/github-integration.yaml
   - openapi/schemas/health.yaml
   - openapi/schemas/intelligence.yaml
   - openapi/schemas/labels.yaml
@@ -293,6 +278,7 @@ x-helm-fragments:
   - openapi/schemas/task-mutations.yaml
   - openapi/schemas/task-notes.yaml
   - openapi/schemas/task-writes.yaml
+  - openapi/schemas/pull-request-links.yaml
   - openapi/schemas/tasks.yaml
   - openapi/schemas/ticket-webhooks.yaml
   - openapi/schemas/tickets.yaml

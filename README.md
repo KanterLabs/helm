@@ -103,6 +103,9 @@ deadlines for cards that have a due date.
 
 ## ✨ Features
 
+Link GitHub and Gitea pull requests to tasks by URL, without connecting an account.
+See [PR links](docs/PULL_REQUEST_LINKS.md).
+
 <table>
 <tr>
 <td width="50%" valign="top">
@@ -277,7 +280,6 @@ also works on headless servers. Credentials stay in per-user directories under
 | Topic | Doc |
 | --- | --- |
 | Full API contract | [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) · [`openapi.yaml`](openapi.yaml) (served at `/openapi.json`) |
-| GitHub beta PR links, server audits, and portable v3 | [`docs/GITHUB_BETA_API.md`](docs/GITHUB_BETA_API.md) |
 | Focus, bug, live-work, and audit workflows | [`docs/AGENT_WORKFLOWS.md`](docs/AGENT_WORKFLOWS.md) |
 | Task screenshots and image evidence | [`docs/TASK_IMAGES.md`](docs/TASK_IMAGES.md) |
 | Notifications and watches | [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md) |

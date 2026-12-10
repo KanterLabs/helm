@@ -9,6 +9,7 @@ import tempfile
 
 from fixture import World
 from failures import exercise
+from status import exercise_status
 
 SOURCE = Path(__file__).resolve().parents[2]
 
@@ -86,6 +87,7 @@ def main():
         finally:
             world.close()
     exercise(SOURCE, evidence)
+    exercise_status(SOURCE, evidence)
 
 
 if __name__ == '__main__':

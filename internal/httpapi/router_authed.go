@@ -12,9 +12,6 @@ func (s *Server) dispatchAuthed(w http.ResponseWriter, r *http.Request, identity
 	if s.dispatchMembership(w, r, identity, parts) {
 		return
 	}
-	if s.dispatchGithub(w, r, identity, parts) {
-		return
-	}
 	if len(parts) == 1 {
 		switch parts[0] {
 		case "projects":
@@ -200,6 +197,8 @@ func (s *Server) dispatchAuthed(w http.ResponseWriter, r *http.Request, identity
 			switch parts[2] {
 			case "triage-suggestion":
 				s.taskTriageSuggestion(w, r, identity, parts[1])
+			case "pull-requests":
+				s.taskPullRequestLinks(w, r, identity, parts[1], "")
 			case "comments":
 				s.comments(w, r, identity, parts[1])
 			case "agent-notes":
@@ -239,6 +238,10 @@ func (s *Server) dispatchAuthed(w http.ResponseWriter, r *http.Request, identity
 			default:
 				s.writeError(w, http.StatusNotFound, "not_found", "route not found", nil)
 			}
+			return
+		}
+		if len(parts) == 4 && parts[2] == "pull-requests" {
+			s.taskPullRequestLinks(w, r, identity, parts[1], parts[3])
 			return
 		}
 		if len(parts) == 4 && parts[2] == "dependencies" {

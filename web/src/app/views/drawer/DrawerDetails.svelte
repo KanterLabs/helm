@@ -5,11 +5,11 @@
   import AgentNotes from '../../../lib/components/AgentNotes.svelte';
   import AgentWorkPanel from '../../../lib/components/AgentWorkPanel.svelte';
   import AlertSourcePanel from '../../../lib/components/AlertSourcePanel.svelte';
+  import PullRequestLinks from '../../../lib/components/PullRequestLinks.svelte';
   import TaskChecklist from '../../../lib/components/TaskChecklist.svelte';
   import TaskDependencies from '../../../lib/components/TaskDependencies.svelte';
   import TaskDependencyStatus from '../../../lib/components/TaskDependencyStatus.svelte';
   import TaskHierarchy from '../../../lib/components/TaskHierarchy.svelte';
-  import TaskPullRequests from '../../../lib/components/github/TaskPullRequests.svelte';
   import { dependencyActionExplanation, dependencyBlocked } from '../../../lib/dependencies';
   import { formatRelative } from '../../../lib/state';
   import { resolutionLabels, resolutionOptions, severityLabels } from '../../constants';
@@ -61,7 +61,14 @@
             <TriageSuggestion task={drawerTask} />
           {/key}
         {/if}
-        <TaskPullRequests task={drawerTask} columnName={board.columns.find((column) => column.id === drawerTask.column_id)?.name || ''} onTaskUpdated={handleDependencyTaskUpdated} onRefreshTask={refreshDependencyTask} />
+        <PullRequestLinks
+          task={drawerTask}
+          bind:urlDraft={drawer.pullRequestUrlDraft}
+          bind:pendingWrites={drawer.pullRequestPending}
+          disabled={drawer.drawerSaving || drawer.drawerLoading || drawer.taskActionLoading === drawerTask.id || drawer.checklistPending}
+          onTaskUpdated={handleDependencyTaskUpdated}
+          onRefreshTask={refreshDependencyTask}
+        />
         <TaskDependencies
           bind:this={drawer.drawerDependencyPanel}
           task={drawerTask}
