@@ -131,16 +131,13 @@ func (s *Store) AgentAdmissionEligibility(ctx context.Context, projectID, actorI
 		return AgentAdmissionEligibility{}, forbidden("reading eligible tasks requires tasks:read")
 	}
 	items, err := agentAdmissionSuggestions(ctx, tx, projectID, actorID, true, "")
-	if errors.Is(err, ErrAgentAlreadyActive) {
-		err = checkAgentAdmissionActiveTask(ctx, tx, projectID, actorID, tokenID, "")
-	}
 	return AgentAdmissionEligibility{Tasks: items}, err
 }
 
 // Recovery of an already Active card does not consume a new board slot.
-// Apply both caps for advisory suggestions; the POST repeats the checks with
-// the writer lock, so a suggestion never authorizes execution by itself.
-func agentAdmissionSuggestions(ctx context.Context, q dependencySQL, projectID, actorID string, checkAgentCapacity bool, excludeTaskID string) ([]AgentAdmissionSuggestion, error) {
+// Exclude live admissions even for the same agent. The POST checks the session under
+// the writer lock before it grants a claim.
+func agentAdmissionSuggestions(ctx context.Context, q dependencySQL, projectID, actorID string, reportCapacity bool, excludeTaskID string) ([]AgentAdmissionSuggestion, error) {
 	projectCapacityErr := checkProjectActiveCapacityTx(ctx, q, projectID, 1)
 	if projectCapacityErr != nil && !errors.Is(projectCapacityErr, ErrProjectCapacityReached) {
 		return nil, projectCapacityErr
@@ -165,16 +162,9 @@ func agentAdmissionSuggestions(ctx context.Context, q dependencySQL, projectID, 
 		AND r.released_at IS NULL AND (t.assignee_id IS NULL OR t.assignee_id=?)
 		AND (NOT `+admissionActiveClaim+` OR (t.claimed_by=? AND (admission.task_id IS NULL OR admission.ended_at IS NOT NULL)))
 		AND NOT `+admissionUnmetPrerequisites+`
-		AND (NOT ? OR NOT EXISTS(
-			SELECT 1 FROM tasks held JOIN columns hc ON hc.id=held.column_id JOIN projects hp ON hp.id=held.project_id
-			WHERE held.project_id=t.project_id AND held.claimed_by=? AND held.id<>t.id
-				AND held.deleted_at IS NULL AND held.completed_at IS NULL
-			AND julianday(held.claim_expires_at)>julianday('now')
-			AND hp.archived_at IS NULL AND hc.archived_at IS NULL AND hc.semantic_state='active'
-		))
 		ORDER BY (t.assignee_id=?) DESC, (t.claimed_by=?) DESC, c.semantic_state='active' DESC,
 		CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.number
-		LIMIT 10`, actorID, actorID, projectID, excludeTaskID, projectCapacityErr == nil, actorID, actorID, checkAgentCapacity, actorID, actorID, actorID)
+		LIMIT 10`, actorID, actorID, projectID, excludeTaskID, projectCapacityErr == nil, actorID, actorID, actorID, actorID)
 	if err != nil {
 		return nil, err
 	}
@@ -193,51 +183,10 @@ func agentAdmissionSuggestions(ctx context.Context, q dependencySQL, projectID, 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(items) == 0 && checkAgentCapacity {
-		if err := checkAgentActiveTaskTx(ctx, q, projectID, actorID, ""); err != nil {
-			return nil, err
-		}
-		if projectCapacityErr != nil {
-			return nil, projectCapacityErr
-		}
+	if len(items) == 0 && reportCapacity && projectCapacityErr != nil {
+		return nil, projectCapacityErr
 	}
 	return items, nil
-}
-
-func checkAgentAdmissionActiveTask(ctx context.Context, q dependencySQL, projectID, actorID, tokenID, taskID string) error {
-	err := checkAgentActiveTaskTx(ctx, q, projectID, actorID, taskID)
-	if !errors.Is(err, ErrAgentAlreadyActive) {
-		return err
-	}
-	rows, readErr := q.QueryContext(ctx, `SELECT p.key || '-' || t.number
-		FROM tasks t JOIN projects p ON p.id=t.project_id JOIN columns c ON c.id=t.column_id
-		JOIN tokens k ON k.id=? AND k.actor_id=t.claimed_by
-		WHERE p.id=? AND t.claimed_by=? AND t.id<>? AND p.archived_at IS NULL
-		AND `+activeCardPredicate+` AND `+admissionActiveClaim+`
-		AND EXISTS (SELECT 1 FROM json_each(k.scopes) WHERE value='tasks:read')
-		AND (json_array_length(k.project_ids)=0 OR EXISTS (SELECT 1 FROM json_each(k.project_ids) WHERE value=p.id))
-		AND (NOT EXISTS (SELECT 1 FROM actor_projects ap WHERE ap.actor_id=t.claimed_by)
-			OR EXISTS (SELECT 1 FROM actor_projects ap WHERE ap.actor_id=t.claimed_by AND ap.project_id=p.id))
-		ORDER BY p.key, t.number LIMIT 10`, tokenID, projectID, actorID, taskID)
-	if readErr != nil {
-		return readErr
-	}
-	defer rows.Close()
-	keys := make([]string, 0)
-	for rows.Next() {
-		var key string
-		if readErr := rows.Scan(&key); readErr != nil {
-			return readErr
-		}
-		keys = append(keys, key)
-	}
-	if readErr := rows.Err(); readErr != nil {
-		return readErr
-	}
-	if len(keys) == 0 {
-		return err
-	}
-	return &Error{Kind: err, Message: err.Error(), Details: map[string]any{"task_keys": keys}}
 }
 
 func findAgentAdmissionOwnedCandidates(ctx context.Context, q dependencySQL, projectID, actorID, targetID string) ([]string, error) {

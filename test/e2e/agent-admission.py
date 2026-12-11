@@ -11,6 +11,7 @@ import uuid
 
 from agent_admission_fixture import Fixture
 from agent_admission_journeys import (
+    concurrent_sessions,
     cross_project_claim,
     final_slot_and_retry,
     recover_stale_at_capacity,
@@ -19,7 +20,8 @@ from agent_admission_journeys import (
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SCENARIOS = (final_slot_and_retry, cross_project_claim, recover_stale_at_capacity, upgrade_over_capacity)
+SCENARIOS = (final_slot_and_retry, cross_project_claim, concurrent_sessions,
+             recover_stale_at_capacity, upgrade_over_capacity)
 
 
 def digest(path):

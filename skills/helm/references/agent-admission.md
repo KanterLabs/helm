@@ -1,11 +1,12 @@
 # Agent work admission
 
 On supporting Helm servers, `start` and `resume` each admit one task in a
-single server mutation. The mutation checks task eligibility, the project's
-Active capacity, and whether the agent already owns active work in that
-project. An agent can have one active assignment per project. Use a separate
-work session for each assignment. Follow a denial's guidance
-before retrying. A denied `start` leaves no task to clean up.
+single server mutation. Each session can hold one active assignment. Independent
+sessions using the same agent credentials can claim different cards in the
+same project. They share the project's five In Progress slots. Only the session
+that claimed a card can update, release or finish that assignment. Keep each
+session's ID stable and follow a denial's guidance before retrying. A denied
+`start` leaves no task to clean up.
 
 ## Find and admit work
 

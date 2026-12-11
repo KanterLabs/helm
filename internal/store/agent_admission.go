@@ -177,9 +177,6 @@ func admitAgentWorkTx(ctx context.Context, tx dependencySQL, projectID, actorID,
 			added = 0
 		}
 	}
-	if err := checkAgentAdmissionActiveTask(ctx, tx, projectID, actorID, tokenID, task.ID); err != nil {
-		return noAdmission, err
-	}
 	if input.Title == nil && task.Assignee != actorID && task.ClaimedBy != actorID {
 		owned, err := findAgentAdmissionOwnedCandidates(ctx, tx, projectID, actorID, task.ID)
 		if err != nil {
@@ -189,6 +186,8 @@ func admitAgentWorkTx(ctx context.Context, tx dependencySQL, projectID, actorID,
 			return noAdmission, &Error{Kind: ErrAgentEligibleTaskExists, Message: "resume an existing task already owned by this agent", Details: map[string]any{"task_keys": owned}}
 		}
 	}
+	// Independent sessions can share an agent identity. The writer lock
+	// serializes the per-card, per-session and project capacity checks.
 	if err := checkAgentAdmissionSessionUnused(ctx, tx, tokenID, input.SessionID); err != nil {
 		return noAdmission, err
 	}

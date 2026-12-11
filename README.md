@@ -70,7 +70,9 @@ leaves In Progress, including when its agent lease expires. Agents can take
 over eligible work on a full board. A project with seven existing cards can
 start another once three cards leave In Progress and the count reaches four.
 
-An agent can hold one active assignment. Use `select-next` to find eligible
+Each agent session can hold one active assignment. Separate sessions of the
+same agent can claim different cards in one project, up to the five shared
+slots. Each card stays exclusive to its session. Use `select-next` to find eligible
 work, then resume it with a concrete next action and a finish condition.
 The [Docker worker](skills/helm/references/worker-runner.md) checks that
 assignment before it runs a command and while the command is executing.

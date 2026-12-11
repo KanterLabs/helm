@@ -112,25 +112,60 @@ def cross_project_claim(world, candidate, _baseline):
         third_task, _ = start(world, third, full_token, 'Synthetic third project work')
         assert third_task['claimed_by'] == private_task['claimed_by']
 
-        target_before = world.snapshot(target)
-        second = request_body(title='Synthetic second task in the same project')
-        visible = world.admit(target, full_token, second)
-        visible.expect(409, 'agent_already_active')
-        assert visible.details.get('task_keys') == [resumed['key']], 'conflict listed work outside the project'
+        pending = world.task(target, 'A second eligible task', column_id=world.column(target, 'ready'))
         eligibility = world.call('GET', '/projects/DESTINATION/agent-work/eligibility', token=target_token)
-        eligibility.expect(409, 'agent_already_active')
-        assert eligibility.details.get('task_keys') == [resumed['key']], 'eligibility did not name the same-project blocker'
-        redacted = world.admit(target, no_read_token, second)
-        redacted.expect(409, 'agent_already_active')
+        suggestions = eligibility.expect(200)['data']['tasks']
+        assert [item['key'] for item in suggestions] == [pending['key']]
+        second = request_body(task_key=pending['key'])
+        response = world.admit(target, target_token, second)
+        second_task = admitted(response, second, 'resumed')
+        world.have_capacity(target, 2)
+        original = world.resume_session(target, target_token, body['session_id']).expect(200)['data']
+        assert original['task']['id'] == resumed['id']
+        assert original['fence'] != response.body['data']['fence']
+        before = world.snapshot(target)
+        duplicate = request_body(task_key=resumed['key'])
+        world.admit(target, target_token, duplicate).expect(409, 'agent_session_in_use')
+        redacted = world.admit(target, no_read_token, duplicate)
+        redacted.expect(409, 'agent_session_in_use')
         assert not redacted.details, 'write-only conflict returned task details'
-        assert world.snapshot(target) == target_before, 'same-project refusal changed project data'
+        reused = dict(request_body(title='Another task'), session_id=body['session_id'])
+        world.admit(target, target_token, reused).expect(409, 'agent_session_in_use')
+        denied = world.task_action(resumed, 'complete', {'comment': 'Wrong session'}, token=target_token,
+                                   session=second['session_id'], fence=response.body['data']['fence'])
+        denied.expect(403, 'forbidden')
+        assert world.snapshot(target) == before, 'rejected requests changed project rows'
+        world.task_action(second_task, 'complete', {'comment': 'Second task done'}, token=target_token,
+                          session=second['session_id'], fence=response.body['data']['fence']).expect(200)
+        assert world.resume_session(target, target_token, body['session_id']).expect(200)['data'] == original
+        assert world.snapshot(private) == private_before
         for project in (private, target, third):
             world.have_capacity(project, 1)
         return {'cross_project_resume_status': 200, 'cross_project_start_status': 200,
-                'active_counts': [1, 1, 1], 'same_project_conflict': visible.code,
-                'same_project_conflict_keys': 1, 'write_only_conflict_keys': 0,
-                'session_reuse_refused': True, 'original_claim_preserved': True,
-                'refusal_preserved_project_rows': True}
+                'active_counts': [1, 1, 1], 'same_project_peak': 2, 'cross_session_complete': denied.status,
+                'write_only_conflict_keys': 0, 'session_reuse_refused': True,
+                'original_claim_preserved': True, 'refusal_preserved_project_rows': True}
+
+
+def concurrent_sessions(world, candidate, _baseline):
+    with world.server(candidate):
+        project = world.project('PARALLEL')
+        token = world.token(world.agent('Shared agent', [project]), [project])
+        for i in range(5):
+            start(world, project, token, f'Independent session {i}')
+        world.have_capacity(project, 5)
+        before = world.snapshot(project)
+        denial = world.admit(project, token, request_body(title='Over capacity'))
+        denial.expect(409, 'project_capacity_reached')
+        assert world.snapshot(project) == before
+        path = '/projects/' + project['key']
+        for archived in (True, False):
+            version = world.call('GET', path).expect(200)['version']
+            world.call('PATCH', path, {'archived': archived}, version=version).expect(200)
+        world.have_capacity(project, 5)
+        assert world.snapshot(project)['tasks'] == before['tasks']
+        return {'same_agent_active': 5, 'sixth_denied': denial.code, 'restored_cards': 5}
+
 
 def recover_stale_at_capacity(world, candidate, _baseline):
     with world.server(candidate):

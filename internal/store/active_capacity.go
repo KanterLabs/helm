@@ -60,9 +60,8 @@ func checkProjectActiveTaskDelta(projectID string, count, added int) error {
 	}
 }
 
-// checkAgentActiveTaskTx checks the authenticated agent in the given project.
-// A human actor has no agent-specific lease limit. The target is excluded so a
-// single card can be resumed or taken over without counting twice.
+// Legacy claims have no independent session fences. Keep their single-owner
+// restriction for administrative moves and imports, outside agent admission.
 func checkAgentActiveTaskTx(ctx context.Context, tx dependencySQL, projectID, actorID, taskID string) error {
 	var alreadyActive bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
@@ -148,8 +147,8 @@ func checkColumnEnteringActiveTx(ctx context.Context, tx dependencySQL, projectI
 	return checkActiveAgentClaimConflictsTx(ctx, tx, projectID, columnID)
 }
 
-// checkUnarchivedProjectAgentClaimsTx prevents reactivating a live lease
-// when the same agent has multiple live Active claims in the project.
+// Archival ends all session admissions. Only legacy claims without a fence
+// can become usable again when restoring the project.
 func checkUnarchivedProjectAgentClaimsTx(ctx context.Context, tx dependencySQL, projectID string) error {
 	return checkActiveAgentClaimConflictsTx(ctx, tx, projectID, "")
 }
@@ -164,6 +163,9 @@ func checkActiveAgentClaimConflictsTx(ctx context.Context, tx dependencySQL, pro
 		  AND entrant.deleted_at IS NULL AND entered.archived_at IS NULL
 		  AND entered.semantic_state='active' AND entered_project.archived_at IS NULL
 		  AND a.kind='agent' AND julianday(entrant.claim_expires_at)>julianday('now')
+		  AND NOT EXISTS (SELECT 1 FROM task_agent_admissions binding
+			WHERE binding.task_id=entrant.id AND binding.actor_id=entrant.claimed_by
+			  AND binding.token_id<>'' AND binding.ended_at IS NOT NULL)
 		  AND EXISTS (
 			SELECT 1 FROM tasks t JOIN columns c ON c.id=t.column_id
 			JOIN projects p ON p.id=t.project_id

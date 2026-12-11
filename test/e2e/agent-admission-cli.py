@@ -60,11 +60,17 @@ def exercise_candidate(fixture, directory):
     )
     assert cli(*start_args)["task"]["id"] == started["task"]["id"]
     key = started["task"]["key"]
+    parallel = cli(
+        "start", "--project", "CLI", "--title", "Parallel review", "--goal", "Verify another card",
+        "--next-action", "Read the release", session="synthetic-cli-2",
+    )
+    other = parallel["task"]["key"]
+    assert other != key and parallel["task"]["claimed_by"] == started["task"]["claimed_by"]
     competing = cli(
         "start", "--project", "CLI", "--title", "Denied competing task", "--goal", "Complete work",
         "--next-action", "Inspect the input", session="synthetic-cli-2", succeeds=False,
     )
-    assert competing["status"] == 409, competing
+    assert competing["code"] == "agent_session_in_use", competing
     assert not cli("tasks", "--project", "CLI", "--query", "Denied competing task")["tasks"]
     rejected_update = cli("progress", "--task", key, "--state", "working", "--message", "Check started",
                           session="synthetic-cli-2", succeeds=False)
@@ -72,6 +78,8 @@ def exercise_candidate(fixture, directory):
     cli("progress", "--task", key, "--state", "verifying", "--message", "Check passed",
         "--operation-id", operation)
     cli("complete", "--task", key, "--comment", "Receipt published")
+    sibling = cli("complete", "--task", other, "--comment", "Review finished", session="synthetic-cli-2")
+    assert sibling["task"]["completed_at"]
     stale = cli(*start_args, succeeds=False)
     assert stale.get("status", 409) in {404, 409}, stale
 
@@ -91,7 +99,7 @@ def exercise_candidate(fixture, directory):
     resumed = cli("resume", "--task", key, "--next-action", "Inspect the output")
     assert resumed["action"] == "resumed"
     assert resumed["finish_condition"] == "Confirm quality"
-    return {"started": started["action"], "competing": competing["code"], "rejected_update": rejected_update["code"],
+    return {"started": started["action"], "parallel": other, "competing": competing["code"], "rejected_update": rejected_update["code"],
             "stale_replay": stale["code"], "selection": selection["task"]["key"], "resumed": resumed["action"],
             "existing_work": existing["code"]}
 
