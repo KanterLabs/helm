@@ -41,7 +41,7 @@ for name in GOMAXPROCS GOFLAGS GOOS GOARCH GOEXPERIMENT CGO_ENABLED CGO_CFLAGS C
   [[ ! -v "$name" ]] || args+=(--env "$name")
 done
 docker run "${args[@]}" \
-  golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 \
+  golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff \
   go "$@" &
 docker_pid=$!
 status=0
