@@ -227,6 +227,7 @@ x-helm-fragments:
   - openapi/paths/tokens.yaml
   - openapi/paths/views-search.yaml
   - openapi/paths/views.yaml
+  - openapi/paths/workspace.yaml
   - openapi/paths/watches.yaml
   - openapi/response-headers.yaml
   - openapi/responses/admission-and-availability.yaml
@@ -283,3 +284,4 @@ x-helm-fragments:
   - openapi/schemas/ticket-webhooks.yaml
   - openapi/schemas/tickets.yaml
   - openapi/schemas/timeline.yaml
+  - openapi/schemas/workspace.yaml

@@ -6,6 +6,8 @@ import type { MyWorkView, WorkFilter } from '../types';
 import { live } from './live.svelte';
 
 class MyWorkState {
+  panel = $state.raw<'tasks' | 'review' | 'recap'>('tasks');
+  reviewProject = $state.raw('');
   myWorkRequest = $state.raw(0);
   myWorkTasks = $state.raw<Task[]>([]);
   myWorkLoading = $state.raw(false);
@@ -25,10 +27,10 @@ class MyWorkState {
   })).filter((row) => matchesWorkFilter(row.task, myWork.myWorkFilter, live.pulseClock)));
   myWorkActionRows = $derived(sortWorkRows(myWork.myWorkRows.filter((row) => isActionNeeded(row.task, live.pulseClock))));
   myWorkStaleRows = $derived(sortWorkRows(myWork.myWorkRows.filter((row) => workBucket(row.task, live.pulseClock) === 'stale')));
-  myWorkWaitingRows = $derived(sortWorkRows(myWork.myWorkRows.filter((row) => workBucket(row.task, live.pulseClock) === 'waiting')));
-  myWorkHandoffRows = $derived(sortWorkRows(myWork.myWorkRows.filter((row) => workBucket(row.task, live.pulseClock) === 'handoff')));
-  myWorkVerifyingRows = $derived(sortWorkRows(myWork.myWorkRows.filter((row) => workBucket(row.task, live.pulseClock) === 'verifying')));
-  myWorkWorkingRows = $derived(sortWorkRows(myWork.myWorkRows.filter((row) => workBucket(row.task, live.pulseClock) === 'working')));
+  myWorkWaitingRows = $derived(sortWorkRows(myWork.myWorkRows.filter((row) => myWork.myWorkFilter === 'waiting' || workBucket(row.task, live.pulseClock) === 'waiting')));
+  myWorkHandoffRows = $derived(sortWorkRows(myWork.myWorkRows.filter((row) => myWork.myWorkFilter === 'handoff' || workBucket(row.task, live.pulseClock) === 'handoff')));
+  myWorkVerifyingRows = $derived(sortWorkRows(myWork.myWorkRows.filter((row) => myWork.myWorkFilter === 'verifying' || workBucket(row.task, live.pulseClock) === 'verifying')));
+  myWorkWorkingRows = $derived(sortWorkRows(myWork.myWorkRows.filter((row) => myWork.myWorkFilter === 'working' || workBucket(row.task, live.pulseClock) === 'working')));
 }
 
 export const myWork = new MyWorkState();

@@ -23,7 +23,7 @@ import { boardTaskParams, emptyBoardColumnPage, flattenBoardPagesForColumns, sor
  * currently loaded page depth have been read, then commits the reconciled
  * snapshot atomically.
  */
-export async function refreshBoardInBackground(): Promise<boolean> {
+export async function refreshBoardInBackground(target?: Set<string>): Promise<boolean> {
   if (
     !session.user
     || (workspace.view !== 'board' && workspace.view !== 'timeline')
@@ -31,12 +31,16 @@ export async function refreshBoardInBackground(): Promise<boolean> {
     || board.boardLoading
     || Object.values(board.boardPages).some((page) => page.loading)
   ) return false;
-  if (live.boardBackgroundInFlight) return live.boardBackgroundInFlight;
+  if (live.boardBackgroundInFlight) {
+    // A concurrent read may have started before this change was committed.
+    // Let the event cursor retry rather than acknowledge the older read.
+    return false;
+  }
 
   const requestedSession = session.sessionGeneration;
   const requestedSlug = workspace.activeProjectSlug;
   const requestedProjectId = workspace.activeProject.id;
-  void refreshProjectCapacity(requestedProjectId);
+  if (!target) void refreshProjectCapacity(requestedProjectId);
   const requestedBoardRequest = board.boardRequest;
   const requestedCriteriaRevision = board.boardCriteriaRevision;
   const requestedLivenessRequest = ++live.boardLivenessRequest;
@@ -72,7 +76,7 @@ export async function refreshBoardInBackground(): Promise<boolean> {
     let columnResult: Awaited<ReturnType<typeof api.listAllColumns>>;
     let labelResult: Awaited<ReturnType<typeof api.listAllLabels>>;
     try {
-      [columnResult, labelResult] = await Promise.all([
+      [columnResult, labelResult] = target ? [{data:board.columns,next_cursor:null},{data:board.labels,next_cursor:null}] : await Promise.all([
         api.listAllColumns(requestedProjectId),
         api.listAllLabels(requestedProjectId)
       ]);
@@ -88,7 +92,7 @@ export async function refreshBoardInBackground(): Promise<boolean> {
     if (!isCurrent() || !columnGenerationsAreCurrent()) return false;
 
     const pageResults = await Promise.all(
-      [...columnResult.data].sort((a, b) => a.position - b.position).map(async (column) => {
+      [...columnResult.data].filter(c=>!target || target.has(c.id)).sort((a, b) => a.position - b.position).map(async (column) => {
         try {
           const loadedTaskCount = requestedLoadedTaskCounts[column.id] || 0;
           const fetched: Task[] = [];
@@ -138,7 +142,7 @@ export async function refreshBoardInBackground(): Promise<boolean> {
 
     const protectedMutations = mutationsForRequest('board', mutationSnapshot);
     const currentPages = board.boardPages;
-    const nextPages: Record<string, BoardColumnPage> = {};
+    const nextPages: Record<string, BoardColumnPage> = target ? {...currentPages} : {};
     board.columns = columnResult.data;
     board.labels = labelResult.data;
 
@@ -170,8 +174,8 @@ export async function refreshBoardInBackground(): Promise<boolean> {
     );
     board.tasks = flattenBoardPagesForColumns(nextPages, columnResult.data);
     board.boardPartial = Object.values(nextPages).some((page) => Boolean(page.error || page.nextCursor));
-    board.boardOffline = pageResults.some((result) => result.offline);
-    board.boardMetadataErrors = boardMetadataErrorAfterRefresh(board.boardMetadataErrors, 'full', [], '');
+    if (!target) board.boardOffline = pageResults.some((result) => result.offline);
+    if (!target) board.boardMetadataErrors = boardMetadataErrorAfterRefresh(board.boardMetadataErrors, 'full', [], '');
     board.boardError = boardMetadataErrorMessage(board.boardMetadataErrors);
     observeWorkTransitions(board.tasks, false);
     saveBoardSnapshot();

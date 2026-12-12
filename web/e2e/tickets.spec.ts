@@ -231,7 +231,7 @@ test('Tickets keep durable membership, server counts and guarded human triage', 
   // Phone: list and detail are separate screens and Back restores the list.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/tickets?project=${bulk.key}`);
-  await expect(page.locator('.mobile-nav').getByRole('button', { name: 'Tickets', exact: true })).toBeVisible();
+  await expect(page.locator('.mobile-nav').getByRole('button', { name: 'Intake', exact: true })).toBeVisible();
   await page.locator(`[data-ticket-key="${fast.key}"]`).click();
   await expect(detail.getByRole('heading', { name: fast.title })).toBeVisible();
   await expect(page.locator('.tickets-list-pane')).toBeHidden();

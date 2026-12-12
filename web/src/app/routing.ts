@@ -118,7 +118,7 @@ export async function selectProject(project: Project, push = true, routeReleaseF
   await loadBoard();
 }
 
-export async function setView(next: View, push = true): Promise<boolean> {
+export async function setView(next: View, push = true, ticketKey = ''): Promise<boolean> {
   if (tokens.reveal || tokens.creating) {
     if (tokens.reveal) void tokens.closeReveal();
     if (!push) navigate('/settings', true);
@@ -144,9 +144,12 @@ export async function setView(next: View, push = true): Promise<boolean> {
     await loadIssues();
   } else if (next === 'admin') {
     if (push) navigate('/admin');
+  } else if (next === 'intake') {
+    roadmapData.roadmapProjectId = undefined;
+    if (push) navigate('/intake');
   } else if (next === 'tickets') {
     roadmapData.roadmapProjectId = undefined;
-    if (push) navigate('/tickets');
+    if (push) navigate('/tickets' + (ticketKey ? '?ticket='+encodeURIComponent(ticketKey) : ''));
   } else if (next === 'roadmap') {
     roadmapData.roadmapProjectId = undefined;
     if (push) navigate('/roadmap');
@@ -311,6 +314,7 @@ export function handlePopState() {
     applySearchRouteFilters(new URL(window.location.href).searchParams);
     void setView('search', false);
   }
+  else if (/^\/intake\/?$/.test(window.location.pathname)) void setView('intake', false);
   else if (/^\/issues\/?$/.test(window.location.pathname)) {
     applyIssueRouteFilters(new URL(window.location.href).searchParams);
     void setView('issues', false);

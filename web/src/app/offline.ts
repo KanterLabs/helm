@@ -13,6 +13,7 @@ export async function enterOffline() {
   offlineReadOnly.set(true);
   board.boardOffline = true;
   session.sessionGeneration += 1;
+  live.stopStream?.();
   if (live.pollTimer) window.clearInterval(live.pollTimer);
   if (live.pulseTimer) window.clearInterval(live.pulseTimer);
   if (live.livenessRefreshTimer) window.clearInterval(live.livenessRefreshTimer);

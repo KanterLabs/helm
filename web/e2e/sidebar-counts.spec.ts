@@ -19,6 +19,7 @@ type Task = {
 };
 
 type SidebarCounts = {
+  needs_triage: number;
   issues: number;
   my_work: number;
   view: 'live' | 'assigned';
@@ -146,9 +147,9 @@ test('bootstraps scalar navigation counts and refreshes global counts from anoth
   await bootstrapCounts;
 
   const workspaceNavigation = page.getByRole('navigation', { name: 'Workspace views' });
-  const issueNavigationButton = workspaceNavigation.getByRole('button', { name: 'Issues', exact: true });
-  const myWorkNavigationButton = workspaceNavigation.getByRole('button', { name: 'My work', exact: true });
-  await expect(issueNavigationButton.locator('.nav-count')).toHaveText(String(baselineCounts.issues + 1));
+  const issueNavigationButton = workspaceNavigation.getByRole('button', { name: 'Intake', exact: true });
+  const myWorkNavigationButton = workspaceNavigation.getByRole('button', { name: 'Work', exact: true });
+  await expect(issueNavigationButton.locator('.nav-count')).toHaveText(String(baselineCounts.needs_triage + 1));
   await expect(myWorkNavigationButton.locator('.nav-count')).toHaveText(String(baselineCounts.my_work + 1));
   expect(observedRequests.filter((url) => new URL(url).pathname === '/api/v1/issues')).toHaveLength(0);
   expect(observedRequests.filter((url) => new URL(url).pathname === '/api/v1/my-work')).toHaveLength(0);
@@ -166,10 +167,11 @@ test('bootstraps scalar navigation counts and refreshes global counts from anoth
     bug: { actual_behavior: 'The cross-project fixture exists.' }
   }, { 'Idempotency-Key': mutationKey() });
 
-  await expect(issueNavigationButton.locator('.nav-count')).toHaveText(String(baselineCounts.issues + 2), { timeout: 30_000 });
+  await expect(issueNavigationButton.locator('.nav-count')).toHaveText(String(baselineCounts.needs_triage + 2), { timeout: 30_000 });
   expect(page.url()).not.toMatch(/\/issues\/?$/);
 
   await issueNavigationButton.click();
+  await page.getByRole('navigation',{name:'Intake views'}).getByRole('button',{name:'Issues'}).click();
   await expect(page.getByRole('region', { name: 'Issue health' })).toBeVisible();
   const reopenedMetric = page.locator('section[aria-label="Issue health"] article').filter({ hasText: 'Reopened · 7d' });
   await expect(reopenedMetric).toContainText(String(baselineMetrics.reopened + 1));

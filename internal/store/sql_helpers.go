@@ -133,7 +133,10 @@ func taskFromRow(scanner interface{ Scan(...any) error }) (Task, error) {
 	return t, nil
 }
 
-const taskColumns = `t.id, t.number, t.project_id, t.kind, t.column_id, t.title, t.description,
+const taskColumnPrefix = `t.id, t.number, t.project_id, t.kind, t.column_id, t.title, `
+const taskColumns = taskColumnPrefix + "t.description" + taskColumnSuffix
+const boardTaskColumns = taskColumnPrefix + "substr(t.description,1,160)" + taskColumnSuffix
+const taskColumnSuffix = `,
 	t.priority, t.position, t.assignee_id, t.claimed_by, t.claim_expires_at, t.due_at,
 	t.version, t.completed_at, t.created_at, t.updated_at, t.parent_task_id, t.release_id`
 

@@ -1,7 +1,6 @@
 // Focus (release) data loading and helpers.
 import { get as readStore } from 'svelte/store';
 import { api } from '../../lib/api';
-import { mapWithConcurrency, projectFanOut } from '../../lib/concurrency';
 import { offlineReadOnly } from '../../lib/connectivity';
 import { loadBoard } from '../board/load';
 import { openWorkTask } from '../drawer/open';
@@ -77,9 +76,14 @@ export function releaseWritesDisabled(): boolean {
   return readStore(offlineReadOnly) || (typeof navigator !== 'undefined' && !navigator.onLine);
 }
 
-export async function loadAccessibleReleases(projectSnapshot = workspace.projects): Promise<void> {
-  if (!releaseApiFunction('listReleases')) return;
-  await mapWithConcurrency(projectSnapshot, projectFanOut, (project) => loadProjectReleases(project.id).catch(() => []));
+export async function loadAccessibleReleases(): Promise<void> {
+  const generation = session.sessionGeneration;
+  try {
+    const {focus} = await api.workContext();
+    if (generation === session.sessionGeneration && session.user) releasePlan.focusOptions = focus;
+  } catch {
+    // Keep existing selectors usable while the workspace is reconnecting.
+  }
 }
 
 export async function loadProjectReleases(projectId = workspace.activeProject?.id, page = false): Promise<ReleaseModel[]> {

@@ -3,7 +3,7 @@ import { api } from '../lib/api';
 import { mergeAuthoritativeTask, mergeAuthoritativeTaskList } from '../lib/liveness';
 import { syncCleanDrawerDrafts } from './drawer/drafts';
 import { friendlyError, observeWorkTransitions } from './feedback';
-import { loadAccessibleReleases } from './releases/load';
+import { releasePlan } from './state/releasePlan.svelte';
 import { board } from './state/board.svelte';
 import { drawer } from './state/drawer.svelte';
 import { live } from './state/live.svelte';
@@ -47,14 +47,10 @@ export async function loadMyWork(): Promise<boolean> {
   myWork.myWorkLoading = true;
   myWork.myWorkColumnsLoading = true;
   myWork.myWorkError = '';
-  const projectSnapshot = [...workspace.projects];
   try {
     const [workResult, columnResults] = await Promise.all([
       api.allMyWork({ view: requestedView, release_id: releaseQueryValue(myWork.myWorkReleaseFilter) || (myWork.myWorkReleaseFilter === 'unassigned' ? myWork.myWorkReleaseFilter : undefined) }),
-      Promise.all(projectSnapshot.map(async (project) => ({
-        projectId: project.id,
-        columns: (await api.listAllColumns(project.id)).data
-      })))
+      api.workContext()
     ]);
     if (
       requestId !== myWork.myWorkRequest
@@ -67,8 +63,11 @@ export async function loadMyWork(): Promise<boolean> {
       workResult.data,
       mutationsForRequest(myWorkMutationScope(requestedView), mutationSnapshot)
     );
-    myWork.myWorkColumnsByProject = Object.fromEntries(columnResults.map((result) => [result.projectId, result.columns]));
-    void loadAccessibleReleases(projectSnapshot);
+    myWork.myWorkColumnsByProject = columnResults.columns.reduce<Record<string, typeof columnResults.columns>>((byProject, column) => {
+      (byProject[column.project_id] ??= []).push(column);
+      return byProject;
+    }, {});
+    releasePlan.focusOptions = columnResults.focus;
     observeWorkTransitions(myWork.myWorkTasks);
     return true;
   } catch (error) {
@@ -85,7 +84,10 @@ export async function loadMyWork(): Promise<boolean> {
 }
 
 export function selectMyWorkView(next: MyWorkView) {
-  if (myWork.myWorkView === next) return;
+  if (myWork.myWorkView === next) {
+    void loadMyWork();
+    return;
+  }
   myWork.myWorkView = next;
   myWork.myWorkFilter = 'all';
   void loadMyWork();

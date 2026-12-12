@@ -131,6 +131,7 @@ test.describe('Helm workspace', () => {
     await expect(drawer).toBeVisible();
     await drawer.getByLabel('Task title').fill(editedTaskTitle);
     await drawer.getByLabel('Priority').selectOption('high');
+    if (await drawer.locator('.drawer-organize').getAttribute('open') === null) await drawer.getByText('Focus and labels',{exact:true}).click();
     await drawer.getByLabel(/Labels/).fill(labelName);
     await drawer.getByRole('button', { name: 'Save changes', exact: true }).click();
 
@@ -155,7 +156,7 @@ test.describe('Helm workspace', () => {
 
     // The project progress view is a real API-backed route. At this point the
     // task has been deleted, so the project should report no remaining work.
-    await page.getByRole('button', { name: 'Progress', exact: true }).click();
+    await page.locator('.project-views').getByRole('button', { name: 'Progress', exact: true }).click();
     await expect(page).toHaveURL(/\/p\/[^/]+\/roadmap\/?$/);
     await expect(page.getByRole('heading', { name: `${projectName} progress`, exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Project progress', exact: true })).toBeVisible();

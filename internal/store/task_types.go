@@ -1,6 +1,10 @@
 package store
 
 type Task struct {
+	BoardSummary      bool                 `json:"board_summary,omitempty"`
+	AssigneeName      string               `json:"assignee_name,omitempty"`
+	ClaimName         string               `json:"claim_name,omitempty"`
+	AgentName         string               `json:"agent_name,omitempty"`
 	ID                string               `json:"id"`
 	Number            int                  `json:"number"`
 	Key               string               `json:"key"`

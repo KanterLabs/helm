@@ -26,6 +26,8 @@ func (s *Server) dispatchAuthed(w http.ResponseWriter, r *http.Request, identity
 			s.watches(w, r, identity)
 		case "roadmap":
 			s.roadmap(w, r, identity, "", false)
+		case "work-context", "work-stream", "work-insights":
+			s.workspaceRead(w, r, identity, parts[0], "")
 		case "my-work":
 			s.myWork(w, r, identity)
 		case "tickets":
@@ -124,6 +126,8 @@ func (s *Server) dispatchAuthed(w http.ResponseWriter, r *http.Request, identity
 				s.tasks(w, r, identity, parts[1])
 			case "releases":
 				s.releases(w, r, identity, parts[1])
+			case "assignees":
+				s.workspaceRead(w, r, identity, parts[2], parts[1])
 			case "task-context":
 				s.taskContext(w, r, identity, parts[1])
 			case "task-draft":

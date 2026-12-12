@@ -107,9 +107,11 @@ func (s *Store) enrichTask(ctx context.Context, task *Task) error {
 
 func (s *Store) enrichTaskAt(ctx context.Context, task *Task, at time.Time) error {
 	var key string
-	if err := s.DB.QueryRowContext(ctx, `SELECT p.key, COALESCE(a.next_action,''), COALESCE(a.finish_condition,'')
-		FROM projects p LEFT JOIN task_agent_admissions a ON a.task_id=? WHERE p.id=?`,
-		task.ID, task.ProjectID).Scan(&key, &task.NextAction, &task.FinishCondition); err != nil {
+	if err := s.DB.QueryRowContext(ctx, `SELECT p.key, COALESCE(a.next_action,''), COALESCE(a.finish_condition,''),COALESCE(owner.name,''),COALESCE(claimant.name,''),COALESCE(agent.name,'')
+ FROM projects p LEFT JOIN task_agent_admissions a ON a.task_id=?
+ LEFT JOIN actors owner ON owner.id=? LEFT JOIN actors claimant ON claimant.id=?
+ LEFT JOIN task_agent_work pulse ON pulse.task_id=? LEFT JOIN actors agent ON agent.id=pulse.actor_id WHERE p.id=?`,
+		task.ID, task.Assignee, task.ClaimedBy, task.ID, task.ProjectID).Scan(&key, &task.NextAction, &task.FinishCondition, &task.AssigneeName, &task.ClaimName, &task.AgentName); err != nil {
 		return err
 	}
 	task.Key = fmt.Sprintf("%s-%d", key, task.Number)

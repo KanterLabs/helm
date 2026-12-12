@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/KanterLabs/helm/internal/auth"
+	"github.com/KanterLabs/helm/internal/store"
 )
 
 const reopenedIssueWindowDays = 7
@@ -17,6 +18,7 @@ type issueMetricsResponse struct {
 }
 
 type sidebarCountsResponse struct {
+	Intake int    `json:"needs_triage"`
 	Issues int    `json:"issues"`
 	MyWork int    `json:"my_work"`
 	View   string `json:"view"`
@@ -87,7 +89,12 @@ func (s *Server) sidebarCounts(w http.ResponseWriter, r *http.Request, identity 
 		s.writeInternal(w, err)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, sidebarCountsResponse{Issues: issues, MyWork: myWork, View: view})
+	intake, err := s.Store.CountIntake(r.Context(), store.IntakeFilter{ProjectIDs: projectIDs})
+	if err != nil {
+		s.writeInternal(w, err)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, sidebarCountsResponse{Intake: intake.NeedsTriage, Issues: issues, MyWork: myWork, View: view})
 }
 
 func (s *Server) metricProjectIDs(w http.ResponseWriter, r *http.Request, identity auth.Identity) ([]string, bool) {

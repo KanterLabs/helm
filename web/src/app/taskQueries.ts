@@ -63,12 +63,12 @@ export function sortWorkRows(rows: MyWorkRow[]): MyWorkRow[] {
 export function agentLabelForTask(task: Task): string {
   const work = agentWorkFor(task);
   const actor = work?.actor_id;
-  if (actor) return settings.agents.find((agent) => agent.id === actor)?.name || actor;
-  return actorName(task.claimed_by) || actorId(task.claimed_by);
+  if (actor) return task.agent_name || settings.agents.find((agent) => agent.id === actor)?.name || actor;
+  return claimOwnerLabel(task);
 }
 
 export function semanticStateForTask(task: Task, localColumns = board.columns): string {
-  return localColumns.find((column) => column.id === task.column_id)?.semantic_state || '';
+  return localColumns.find((column) => column.id === task.column_id)?.semantic_state || myWork.myWorkColumnsByProject[task.project_id]?.find((column) => column.id === task.column_id)?.semantic_state || '';
 }
 
 export function isMissingPulseCandidate(task: Task, localColumns = board.columns): boolean {
@@ -89,7 +89,9 @@ export function activeTaskOwner(task: Task, now: number): string {
   const owner = claimIsActive(task, now) ? task.claimed_by : task.assignee;
   const id = actorId(owner);
   if (!id) return 'Unassigned';
-  return (id === session.user?.id ? session.user.name : '')
+  if (owner && typeof owner !== 'string' && owner.name) return owner.name;
+  return (claimIsActive(task, now) ? task.claim_name : task.assignee_name)
+    || (id === session.user?.id ? session.user.name : '')
     || settings.agents.find((agent) => agent.id === id)?.name
     || actorName(owner);
 }
@@ -148,5 +150,6 @@ export function claimConflict(task: Task | null, now = live.pulseClock): boolean
 
 export function claimOwnerLabel(task: Task | null): string {
   if (!task?.claimed_by) return '';
-  return actorName(task.claimed_by) || actorId(task.claimed_by) || 'another actor';
+  if (typeof task.claimed_by !== 'string' && task.claimed_by.name) return task.claimed_by.name;
+  return task.claim_name || actorId(task.claimed_by) || 'another actor';
 }

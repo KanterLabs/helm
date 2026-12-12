@@ -6,13 +6,13 @@ import type { AgentWorkFixture } from './agentWorkFixture';
 export async function verifyMyWorkLiveGroups(page: Page, fx: AgentWorkFixture): Promise<void> {
   const drawer = page.locator('.task-drawer');
   const sidebar = page.locator('nav.sidebar');
-  await sidebar.getByRole('button', { name: 'My work', exact: true }).click();
+  await sidebar.getByRole('button', { name: 'Work', exact: true }).click();
   await expect(page).toHaveURL(/\/my-work\/?$/);
   await expect(page.getByRole('heading', { name: 'Live work', exact: true })).toBeVisible();
 
-  const sourceToggle = page.getByRole('group', { name: 'My work source' });
-  const liveToggle = sourceToggle.getByRole('button', { name: 'Live', exact: true });
-  const assignedToggle = sourceToggle.getByRole('button', { name: 'Assigned', exact: true });
+  const sourceToggle = page.getByRole('group', { name: 'Work views' });
+  const liveToggle = sourceToggle.getByRole('button', { name: 'Agents', exact: true });
+  const assignedToggle = sourceToggle.getByRole('button', { name: 'Mine', exact: true });
   await expect(liveToggle).toHaveAttribute('aria-pressed', 'true');
   await expect(assignedToggle).toBeVisible();
 
@@ -109,7 +109,7 @@ export async function verifyMyWorkLiveGroups(page: Page, fx: AgentWorkFixture): 
   await page.setViewportSize({ width: 390, height: 844 });
   const mobileNavigation = page.getByRole('navigation', { name: 'Primary navigation' });
   await expect(mobileNavigation).toBeVisible();
-  await expect(mobileNavigation.getByRole('button', { name: 'My work', exact: true })).toBeVisible();
+  await expect(mobileNavigation.getByRole('button', { name: 'Work', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Live work', exact: true })).toBeVisible();
   await expect(assignedToggle).toBeVisible();
   await expect(rowFor(page.locator('section[aria-labelledby="waiting-heading"]'), fx.tasks.waiting.title).locator('.agent-pulse')).toBeVisible();

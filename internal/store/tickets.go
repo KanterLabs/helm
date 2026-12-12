@@ -172,10 +172,8 @@ func (s *Store) ListTickets(ctx context.Context, filter TicketFilter) ([]Task, b
 		result = result[:limit]
 	}
 	readAt := time.Now().UTC()
-	for i := range result {
-		if err := s.enrichTaskAt(ctx, &result[i], readAt); err != nil {
-			return nil, false, err
-		}
+	if err := s.enrichTaskPage(ctx, result, readAt); err != nil {
+		return nil, false, err
 	}
 	if err := s.populateTaskDependencySummaries(ctx, result); err != nil {
 		return nil, false, err

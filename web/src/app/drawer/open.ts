@@ -5,7 +5,7 @@ import { rememberProject, taskDeepLink } from '../../lib/state';
 import { buildTaskShareUrl } from '../../lib/taskShare';
 import type { Notification, Task, TaskHierarchyReference, TaskReference, TaskRouteIntent } from '../../lib/types';
 import { loadBoard } from '../board/load';
-import { applyBoardRoute } from '../board/pages';
+import { applyBoardRoute, syncBoardViewURL } from '../board/pages';
 import { loadBoardTimeline } from '../boardTimeline';
 import { rememberDialogFocus } from '../dialogs';
 import { friendlyError, toast } from '../feedback';
@@ -43,6 +43,8 @@ export async function openTask(
   if (!route) {
     const project = projectForTask(task);
     if (project) {
+      // Capture the selected criteria even when a debounced board load is pending.
+      if (board.boardFilterTimer) syncBoardViewURL();
       drawer.taskRouteOrigin = window.location.pathname + window.location.search;
       navigate(taskDeepLink(project.slug, task.key, intent));
     }
@@ -219,6 +221,8 @@ export function restoreTaskRouteOrigin(origin: string): Promise<unknown> | void 
     applySearchRouteFilters(new URL(origin, window.location.origin).searchParams);
     workspace.view = 'search';
     return loadSearch();
+  } else if (/^\/intake\/?$/.test(path)) {
+    workspace.view = 'intake';
   } else if (/^\/issues\/?$/.test(path)) {
     applyIssueRouteFilters(new URL(origin, window.location.origin).searchParams);
     workspace.view = 'issues';

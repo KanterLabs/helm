@@ -62,8 +62,8 @@ test('searches across projects, saves a view, and returns to cross-project My Wo
   await expect(page).toHaveURL(/\/search\?view=/);
   await expect(page.getByRole('heading', { name: `Needles ${runID}`, exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'My work', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Assigned', exact: true }).click();
+  await page.getByRole('button', { name: 'Work', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Mine', exact: true }).click();
   await expect(page.getByRole('button', { name: new RegExp(alphaTitle) })).toBeVisible();
   await expect(page.getByRole('button', { name: new RegExp(betaTitle) })).toBeVisible();
   await page.getByRole('button', { name: new RegExp(betaTitle) }).click();
@@ -71,5 +71,5 @@ test('searches across projects, saves a view, and returns to cross-project My Wo
   await expect(page).toHaveURL(new RegExp(`/p/${projectB.slug}/tasks/`));
   await page.getByRole('button', { name: 'Close task details', exact: true }).click();
   await expect(page).toHaveURL('/my-work');
-  await expect(page.getByRole('heading', { name: 'My work', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Work', exact: true })).toBeVisible();
 });

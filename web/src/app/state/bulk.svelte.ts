@@ -13,6 +13,7 @@ class BulkState {
   bulkOperation = $state.raw<BulkTaskMutationOperation>('priority');
   bulkPriority = $state.raw<Priority>('normal');
   bulkAssignee = $state.raw('');
+  bulkUnassign = $state.raw(false);
   bulkLabels = $state.raw('');
   bulkDueDate = $state.raw('');
   bulkDestinationColumnId = $state.raw('');

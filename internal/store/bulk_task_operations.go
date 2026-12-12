@@ -46,14 +46,8 @@ func (s *Store) applyBulkUpdateTx(ctx context.Context, tx dependencySQL, current
 			assignee = ""
 		}
 	}
-	if assignee != "" {
-		var exists int
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM actors WHERE id=?)`, assignee).Scan(&exists); err != nil {
-			return Task{}, err
-		}
-		if exists == 0 {
-			return Task{}, invalid("assignee actor not found", nil)
-		}
+	if err := checkAssignment(ctx, tx, assignee, current.Assignee); err != nil {
+		return Task{}, err
 	}
 	dueAt := ""
 	if current.DueAt != nil {

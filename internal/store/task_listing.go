@@ -123,7 +123,11 @@ func (s *Store) listTasksCursorPage(ctx context.Context, projectID string, filte
 	if filter.Limit > maxLimit {
 		filter.Limit = maxLimit
 	}
-	query := `SELECT ` + taskColumns + ` FROM tasks t JOIN columns c ON c.id=t.column_id JOIN projects p ON p.id=t.project_id WHERE t.project_id = ? AND t.deleted_at IS NULL`
+	projection := taskColumns
+	if filter.BoardSummary {
+		projection = boardTaskColumns
+	}
+	query := `SELECT ` + projection + ` FROM tasks t JOIN columns c ON c.id=t.column_id JOIN projects p ON p.id=t.project_id WHERE t.project_id = ? AND t.deleted_at IS NULL`
 	args := []any{projectID}
 	if filter.State != "" {
 		query += ` AND c.semantic_state = ?`
@@ -292,10 +296,8 @@ func (s *Store) listTasksCursorPage(ctx context.Context, projectID string, filte
 	if hasMore {
 		result = result[:filter.Limit]
 	}
-	for i := range result {
-		if err := s.enrichTaskAt(ctx, &result[i], readAt); err != nil {
-			return fail(err)
-		}
+	if err := s.enrichTaskPageProjection(ctx, result, readAt, filter.BoardSummary); err != nil {
+		return fail(err)
 	}
 	if err := s.populateTaskDependencySummaries(ctx, result); err != nil {
 		return fail(err)

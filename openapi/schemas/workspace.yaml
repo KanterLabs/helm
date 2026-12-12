@@ -1,0 +1,154 @@
+components:
+  schemas:
+    AssigneeDirectory:
+      type: object
+      required: [data, partial]
+      properties:
+        partial:
+          type: boolean
+        data:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [id, name, kind]
+            properties:
+              id:
+                $ref: "#/components/schemas/Identifier"
+              name:
+                type: string
+              kind:
+                type: string
+                enum: [human, agent]
+            additionalProperties: false
+      additionalProperties: false
+    WorkContext:
+      type: object
+      required: [columns, focus]
+      properties:
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/Column"
+        focus:
+          type: array
+          items:
+            type: object
+            required: [id, project_id, version, name, status]
+            properties:
+              id:
+                $ref: "#/components/schemas/Identifier"
+              project_id:
+                $ref: "#/components/schemas/Identifier"
+              version:
+                type: integer
+              name:
+                type: string
+              status:
+                type: string
+                enum: [planned, released]
+            additionalProperties: false
+      additionalProperties: false
+    WorkInsights:
+      type: object
+      required: [data, partial]
+      properties:
+        partial:
+          type: boolean
+        data:
+          type: array
+          description: All items match the requested section.
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/WorkHealth"
+              - $ref: "#/components/schemas/WorkDependency"
+              - $ref: "#/components/schemas/WorkHistory"
+              - $ref: "#/components/schemas/WorkChange"
+      additionalProperties: false
+    WorkHealth:
+      type: object
+      required: [project_id, active, limit, unowned, expired, blocked, quiet, unknown, overdue]
+      properties:
+        project_id:
+          $ref: "#/components/schemas/Identifier"
+        active:
+          type: integer
+        limit:
+          type: integer
+        unowned:
+          type: integer
+          description: Active tasks without an assignee or current claim.
+        expired:
+          type: integer
+          description: Active tasks with an expired claim.
+        blocked:
+          type: integer
+          description: Open tasks blocked explicitly or by a prerequisite.
+        quiet:
+          type: integer
+          description: No meaningful activity in at least 14 days.
+        unknown:
+          type: integer
+          description: Tasks with insufficient activity evidence.
+        overdue:
+          type: integer
+      additionalProperties: false
+    WorkPointer:
+      type: object
+      required: [id, key, title]
+      properties:
+        id:
+          $ref: "#/components/schemas/Identifier"
+        key:
+          type: string
+        title:
+          type: string
+    WorkDependency:
+      type: object
+      required: [from, to, remaining, unlocks]
+      properties:
+        from:
+          $ref: "#/components/schemas/WorkPointer"
+        to:
+          $ref: "#/components/schemas/WorkPointer"
+        remaining:
+          type: integer
+          description: Unsatisfied prerequisites for the target, including this one.
+        unlocks:
+          type: integer
+          description: Direct dependents for which this is the last unsatisfied prerequisite.
+      additionalProperties: false
+    WorkHistory:
+      type: object
+      required: [name, finished, handoffs, accepted, rework, wait_seconds]
+      properties:
+        name:
+          type: string
+        finished:
+          type: integer
+        handoffs:
+          type: integer
+        accepted:
+          type: integer
+          description: Handoffs immediately followed by a completion transition.
+        rework:
+          type: integer
+          description: Handoffs followed by a return to work, block, reopen or move back to Ready or Backlog.
+        wait_seconds:
+          type: integer
+          format: int64
+          description: Sum of observed closed waiting intervals.
+      additionalProperties: false
+    WorkChange:
+      allOf:
+        - $ref: "#/components/schemas/WorkPointer"
+        - type: object
+          required: [cursor, time, kind]
+          properties:
+            cursor:
+              type: integer
+              format: int64
+            time:
+              $ref: "#/components/schemas/Timestamp"
+            kind:
+              type: string

@@ -68,7 +68,7 @@ test.describe('Helm workspace', () => {
     await page.goto(`/p/${project.slug}`);
     const navigation = page.locator('.mobile-nav');
     await expect(navigation).toBeVisible();
-    for (const label of ['My work', 'Issues', 'Board', 'Tickets', 'More']) {
+    for (const label of ['Work', 'Intake', 'Board', 'Progress', 'More']) {
       await expect(navigation.getByRole('button', { name: label, exact: true })).toBeVisible();
     }
 

@@ -183,6 +183,15 @@ func (s *Store) listSearchTasks(ctx context.Context, filter SearchFilter, allowE
 	if err != nil {
 		return nil, false, err
 	}
+	if filter.Query != "" && len(filter.Sort) == 0 {
+		// Rank before applying LIMIT so exact keys cannot get buried by
+		// recent matches in descriptions or project names.
+		term := strings.ToLower(strings.TrimSpace(filter.Query))
+		orderBy = `CASE WHEN lower(p.key || '-' || t.number)=? THEN 0
+        WHEN lower(t.title)=? THEN 1 WHEN instr(lower(t.title),?)=1 THEN 2
+        WHEN instr(lower(t.title),?)>0 THEN 3 ELSE 4 END, ` + orderBy
+		args = append(args, term, term, term, term)
+	}
 	query += ` ORDER BY ` + orderBy + `, t.updated_at DESC, t.id DESC LIMIT ? OFFSET ?`
 	args = append(args, filter.Limit+1, filter.Cursor)
 	rows, err := s.DB.QueryContext(ctx, query, args...)
@@ -206,10 +215,8 @@ func (s *Store) listSearchTasks(ctx context.Context, filter SearchFilter, allowE
 		result = result[:filter.Limit]
 	}
 	readAt := time.Now().UTC()
-	for i := range result {
-		if err := s.enrichTaskAt(ctx, &result[i], readAt); err != nil {
-			return nil, false, err
-		}
+	if err := s.enrichTaskPage(ctx, result, readAt); err != nil {
+		return nil, false, err
 	}
 	if err := s.populateTaskDependencySummaries(ctx, result); err != nil {
 		return nil, false, err

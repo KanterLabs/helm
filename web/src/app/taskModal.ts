@@ -37,7 +37,7 @@ export function openTaskModalFromCommand(returnFocus: DialogReturnFocus | null) 
 // Fields a person typed. Project, column and an inherited/filter Focus are
 // chosen for them, so they alone never make the form a draft worth guarding.
 export function taskModalHasManualDraft(): boolean {
-  return Boolean(taskModal.taskModalTitle.trim() || taskModal.taskModalDescription.trim() || taskModal.taskModalDueDate
+  return Boolean(taskModal.initialChecklist.trim() || taskModal.taskModalTitle.trim() || taskModal.taskModalDescription.trim() || taskModal.taskModalDueDate
     || taskModal.taskModalAssignee.trim() || taskModal.taskModalPriority !== 'normal');
 }
 
@@ -71,6 +71,7 @@ export async function openTaskModal(parentTaskId: string | null = null) {
   taskModal.taskModalColumns = workspace.activeProject?.id === taskModal.taskModalProjectId ? [...board.columns] : [];
   taskModal.taskModalTitle = '';
   taskModal.taskModalDescription = '';
+  taskModal.initialChecklist = '';
   taskModal.taskModalPriority = 'normal';
   taskModal.taskModalDueDate = '';
   taskModal.taskModalAssignee = '';
@@ -132,6 +133,7 @@ export function changeTaskModalProject() {
 		// clear the inherited relationship instead of submitting a guaranteed
 		// cross-project mutation.
 		taskModal.taskModalParentId = null;
+        taskModal.taskModalAssignee = '';
 		taskModal.taskModalReleaseId = '';
 		void loadProjectReleases(taskModal.taskModalProjectId).catch(() => []);
 		void loadTaskModalColumns(taskModal.taskModalProjectId);
@@ -237,6 +239,7 @@ export async function createGlobalTask() {
       projectId: taskModal.taskModalProjectId,
       key: creationOperationKey(),
       input: {
+        ...(taskModal.initialChecklist.trim() ? {initial_checklist: taskModal.initialChecklist.split('\n').map(item=>item.trim()).filter(Boolean)} : {}),
         title: taskModal.taskModalTitle.trim(), description: taskModal.taskModalDescription.trim(), priority: taskModal.taskModalPriority,
         column_id: taskModal.taskModalColumnId, due_at: dateToIso(taskModal.taskModalDueDate), assignee: taskModal.taskModalAssignee.trim() || null,
         release_id: plannedReleaseIdForAssignment(taskModal.taskModalReleaseId, releasePlan.releasesByProject[taskModal.taskModalProjectId] || []) || null,

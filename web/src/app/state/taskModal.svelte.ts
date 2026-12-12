@@ -13,6 +13,7 @@ class TaskModalState {
   taskModalProjectId = $state.raw('');
   taskModalColumnId = $state.raw('');
   taskModalColumns = $state.raw<Column[]>([]);
+  initialChecklist = $state.raw('');
   taskModalTitle = $state.raw('');
   taskModalDescription = $state.raw('');
   taskModalPriority = $state.raw<Priority>('normal');

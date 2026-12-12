@@ -118,8 +118,8 @@ export const activityApi = {
   patchNotificationPreferences: (input: Partial<Omit<NotificationPreferences, 'actor_id' | 'updated_at'>>) =>
     request<NotificationPreferences>('/notification-preferences', { method: 'PATCH', body: input, idempotencyKey: key() }),
 
-  listEvents: (params: { after?: number | string; project?: string } = {}) =>
+  listEvents: (params: { after?: number | string; project?: string; tail?:boolean; limit?:number } = {}) =>
     request<Collection<ActivityEvent> | ActivityEvent[]>(
-      pathWithQuery('/events', { after: params.after, project: params.project })
+      pathWithQuery('/events', { after: params.after, project: params.project, tail:params.tail, limit:params.limit })
     ).then(collectionFrom)
 };

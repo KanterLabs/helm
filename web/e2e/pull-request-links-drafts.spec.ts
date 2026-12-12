@@ -19,8 +19,15 @@ test('tab changes and link refresh preserve unsaved title and URL drafts', async
   await page.getByRole('tab', { name: 'Details', exact: true }).click();
   await expect(title).toHaveValue(titleDraft);
   await expect(url).toHaveValue(urlDraft);
-  const concurrent = await link(request, task, 'https://github.com/synthetic-helm/drafts/pull/2');
-  // The browser still has task.version from before the API mutation.
+  // Race the submitted version, even when a live event would have updated
+  // the drawer before a human could press the button.
+  let concurrent!: Awaited<ReturnType<typeof link>>;
+  await page.route(`**${endpoint(task)}`, async route => {
+    if (route.request().method() === 'POST' && !concurrent) {
+      concurrent = await link(request, task, 'https://github.com/synthetic-helm/drafts/pull/2');
+    }
+    await route.continue();
+  });
   await page.getByRole('button', { name: 'Link pull request', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'This task changed elsewhere' })).toBeVisible();
   await expect(url).toHaveValue(urlDraft);

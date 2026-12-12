@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -117,7 +118,7 @@ func (s *Server) myWork(w http.ResponseWriter, r *http.Request, identity auth.Id
 		s.writeError(w, http.StatusForbidden, "forbidden", "a project is required for a scoped token", nil)
 		return
 	}
-	view, err := parseOptionalEnum(r, "view", map[string]struct{}{"assigned": {}, "live": {}})
+	view, err := parseOptionalEnum(r, "view", map[string]struct{}{"assigned": {}, "live": {}, "review": {}})
 	if err != nil {
 		s.writeError(w, http.StatusBadRequest, "invalid_request", err.Error(), nil)
 		return
@@ -191,7 +192,7 @@ func (s *Server) myWork(w http.ResponseWriter, r *http.Request, identity auth.Id
 			}
 		}
 	}
-	filter := store.TaskFilter{State: state, Priority: priority, Label: label, ReleaseID: releaseID, Dependency: dependency, AgentState: agentState, ActionNeeded: actionNeeded, LiveWork: view == "live", Query: query, Cursor: offset, Limit: limit, UpdatedAfter: updatedAfter}
+	filter := store.TaskFilter{State: state, Priority: priority, Label: label, ReleaseID: releaseID, Dependency: dependency, AgentState: agentState, ActionNeeded: actionNeeded, LiveWork: view == "live", ReviewWork: view == "review", Query: query, Cursor: offset, Limit: limit, UpdatedAfter: updatedAfter}
 	tasks, more, err := s.Store.ListMyWorkFilteredWithExtra(r.Context(), identity.Actor.ID, projectIDs, filter)
 	if err != nil {
 		s.writeStoreError(w, err)
@@ -238,6 +239,23 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, identity auth.Id
 	limit, paginationErr := parseLimit(r, 50)
 	if paginationErr != nil {
 		s.writeError(w, http.StatusBadRequest, "invalid_request", paginationErr.Error(), nil)
+		return
+	}
+	// On first load a workspace needs the recent tail, not an unbounded
+	// replay from cursor zero. Subsequent pages retain the ordinary cursor.
+	tail, e := parseOptionalStrictBool(r, "tail")
+	if e != nil || tail && after != 0 {
+		s.writeError(w, 400, "invalid_request", "tail requires a boolean and cannot be combined with a nonzero cursor", nil)
+		return
+	}
+	if tail {
+		rows, e := s.Store.ListRecentEventsScoped(r.Context(), projectID, scopedProjectIDs(identity), min(limit, 100))
+		if e != nil {
+			s.writeStoreError(w, e)
+			return
+		}
+		slices.Reverse(rows)
+		s.writeCollection(w, redactEventsForIdentity(identity, rows), "")
 		return
 	}
 	eventFilter := store.EventFilter{After: after, ProjectID: projectID, Limit: limit}

@@ -1,3 +1,4 @@
+import { workspaceApi } from './api/workspace';
 import { adminApi } from './api/admin';
 import { intelligenceApi } from './api/intelligence';
 import { projectsApi } from './api/projects';
@@ -22,6 +23,7 @@ export type * from './api/params';
 
 // Preserve the public API surface while each domain owns its endpoint behavior.
 export const api = {
+  ...workspaceApi,
   ...adminApi,
   ...intelligenceApi,
   ...projectsApi,

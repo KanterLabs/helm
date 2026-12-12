@@ -37,7 +37,8 @@ test.describe('Helm workspace', () => {
     await reportDialog.getByRole('button', { name: 'Report bug', exact: true }).click();
     await expect(reportDialog).toBeHidden();
 
-    await page.getByRole('button', { name: 'Issues', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Intake', exact: true }).first().click();
+    await page.getByRole('navigation', {name:'Intake views'}).getByRole('button',{name:'Issues'}).click();
     await expect(page.getByRole('region', { name: 'Issue health' })).toBeVisible();
     const severityFilter = page.getByLabel('Filter by severity');
     await severityFilter.selectOption('untriaged');

@@ -48,6 +48,15 @@ paths:
       tags:
         - Tasks
       parameters:
+        - name: summary
+          in: query
+          description: |
+            Use board to return 160-character description and actual-behavior previews,
+            checklist counts with an empty item list, and no alert evidence or other
+            bug narrative. Read the individual task before editing.
+          schema:
+            type: string
+            enum: [board]
         - $ref: "#/components/parameters/TaskState"
         - $ref: "#/components/parameters/ColumnFilter"
         - $ref: "#/components/parameters/TaskKindFilter"

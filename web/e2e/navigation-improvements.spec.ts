@@ -189,7 +189,7 @@ test('restores project Progress after reloading task Activity and traversing his
   };
 
   await page.goto(`/p/${project.slug}`);
-  await page.getByRole('button', { name: 'Progress', exact: true }).click();
+  await page.locator('.project-views').getByRole('button', { name: 'Progress', exact: true }).click();
   await expectProgress();
   await liveTask.click();
   await expectActivity();

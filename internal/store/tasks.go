@@ -15,20 +15,21 @@ const (
 )
 
 type TaskInput struct {
-	Title       *string
-	Description *string
-	Priority    *string
-	Kind        *string
-	Bug         *BugInput
-	BugSet      bool
-	ColumnID    *string
-	Position    *float64
-	Assignee    *string
-	AssigneeSet bool
-	DueAt       *string
-	DueAtSet    bool
-	Labels      []string
-	LabelsSet   bool
+	InitialChecklist []string
+	Title            *string
+	Description      *string
+	Priority         *string
+	Kind             *string
+	Bug              *BugInput
+	BugSet           bool
+	ColumnID         *string
+	Position         *float64
+	Assignee         *string
+	AssigneeSet      bool
+	DueAt            *string
+	DueAtSet         bool
+	Labels           []string
+	LabelsSet        bool
 	// ParentTaskID accepts an opaque task ID or project-local task key. A
 	// separate set flag distinguishes an omitted patch field from an explicit
 	// null that unlinks the task from its parent.

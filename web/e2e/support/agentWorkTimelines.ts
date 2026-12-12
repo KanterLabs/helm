@@ -49,9 +49,9 @@ export async function verifyRoadmapAndBoardTimelines(page: Page, fx: AgentWorkFi
   await page.goto(`/p/${encodeURIComponent(fx.projectA.slug)}/timeline`);
   await expect(page).toHaveURL(new RegExp(`/p/${encodeURIComponent(fx.projectA.slug)}/timeline/?$`));
   const projectViews = page.locator('nav.sidebar').getByRole('group', { name: `${fx.projectAName} views` });
-  const timelineView = projectViews.getByRole('button', { name: 'Timeline', exact: true });
+  const timelineView = page.getByRole('group',{name:'Board layout'}).getByRole('button',{name:'Activity'});
   const boardView = projectViews.getByRole('button', { name: 'Board', exact: true });
-  await expect(timelineView).toHaveAttribute('aria-current', 'page');
+  await expect(timelineView).toHaveAttribute('aria-pressed', 'true');
   const boardTimeline = page.locator('.board-timeline');
   await expect(boardTimeline.locator('.board-timeline-row').filter({ hasText: fx.remoteSummary })).toBeVisible();
 
@@ -79,7 +79,7 @@ export async function verifyRoadmapAndBoardTimelines(page: Page, fx: AgentWorkFi
     await expect(boardView).toHaveAttribute('aria-current', 'page');
     await expect.poll(() => activeColumnReads).toBeGreaterThan(0);
     await timelineView.click();
-    await expect(timelineView).toHaveAttribute('aria-current', 'page');
+    await expect(timelineView).toHaveAttribute('aria-pressed', 'true');
     await expect(page).toHaveURL(new RegExp(`/p/${encodeURIComponent(fx.projectA.slug)}/timeline/?$`));
     await expect(boardTimeline.getByRole('heading', { name: 'Recent work', exact: true })).toBeVisible();
     const pendingTaskRow = boardTimeline.locator('.board-timeline-row').filter({ hasText: fx.remoteSummary });

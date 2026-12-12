@@ -1,0 +1,188 @@
+paths:
+  /api/v1/projects/{project}/assignees:
+    parameters:
+      - $ref: "#/components/parameters/ProjectPath"
+    get:
+      operationId: listProjectAssignees
+      summary: Find people and agents eligible for assignment
+      description: |
+        Requires a human session with task read access.
+        Search enabled project members and agents by name. Returns up to 50 display records and a partial flag.
+      tags:
+        - Projects
+      security:
+        - cookieAuth: []
+        - cloudflareAccess: []
+      parameters:
+        - $ref: "#/components/parameters/SearchQuery"
+        - name: current
+          in: query
+          description: Pin this actor first if eligible in this project.
+          schema:
+            $ref: "#/components/schemas/Identifier"
+      responses:
+        "200":
+          description: Find people and agents eligible for assignment
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+            X-Roadmap-Revision:
+              $ref: "#/components/headers/XRoadmapRevision"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssigneeDirectory"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/work-context:
+    get:
+      operationId: getWorkContext
+      summary: Read columns and focus areas across visible projects
+      description: |
+        Requires a human session with task read access.
+        Lists active columns and brief focus area metadata for all permitted unarchived projects in a single response.
+      tags:
+        - My work
+      security:
+        - cookieAuth: []
+        - cloudflareAccess: []
+      parameters:
+        - name: project
+          in: query
+          description: Restrict to a visible project ID, key or slug.
+          schema:
+            $ref: "#/components/schemas/Identifier"
+      responses:
+        "200":
+          description: Read columns and focus areas across visible projects
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+            X-Roadmap-Revision:
+              $ref: "#/components/headers/XRoadmapRevision"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkContext"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/work-insights:
+    get:
+      operationId: listWorkInsights
+      summary: Read health, dependencies, history or recent changes
+      description: |
+        Requires a human session with task read access.
+        Health covers projects with open tasks. Dependencies returns up to 500 unsatisfied edges in unlock order. History covers up to 200 agents over 30 days. Recap uses the after cursor and returns one recent change per task, up to 100 tasks. A true partial flag indicates truncation.
+      tags:
+        - Roadmap
+      security:
+        - cookieAuth: []
+        - cloudflareAccess: []
+      parameters:
+        - name: project
+          in: query
+          description: Restrict to a visible project ID, key or slug.
+          schema:
+            $ref: "#/components/schemas/Identifier"
+        - $ref: "#/components/parameters/AfterCursor"
+        - name: section
+          in: query
+          schema:
+            type: string
+            enum: [health, dependencies, history, recap]
+            default: health
+      responses:
+        "200":
+          description: Read health, dependencies, history or recent changes
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+            X-Roadmap-Revision:
+              $ref: "#/components/headers/XRoadmapRevision"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkInsights"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/work-stream:
+    get:
+      operationId: subscribeWorkChanges
+      summary: Wait for a visible project change
+      description: |
+        Requires a human session with task read access.
+        One server-sent message carries changed when a visible project has a newer event, or reconnect after 30 seconds. Fetch the events feed after a change and reconnect using the last processed cursor. No task details are streamed.
+      tags:
+        - Events
+      security:
+        - cookieAuth: []
+        - cloudflareAccess: []
+      parameters:
+        - name: project
+          in: query
+          description: Restrict to a visible project ID, key or slug.
+          schema:
+            $ref: "#/components/schemas/Identifier"
+        - $ref: "#/components/parameters/AfterCursor"
+      responses:
+        "200":
+          description: Wait for a visible project change
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+            X-Roadmap-Revision:
+              $ref: "#/components/headers/XRoadmapRevision"
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"

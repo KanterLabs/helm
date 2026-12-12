@@ -104,6 +104,9 @@ export async function loadProjects() {
       roadmapData.roadmapProjectId = undefined;
       workspace.view = 'my-work';
       await loadMyWork();
+    } else if (/^\/intake\/?$/.test(path)) {
+      roadmapData.roadmapProjectId = undefined;
+      workspace.view = 'intake';
     } else if (/^\/issues\/?$/.test(path)) {
       roadmapData.roadmapProjectId = undefined;
       applyIssueRouteFilters(new URL(window.location.href).searchParams);

@@ -13,6 +13,15 @@
             "$ref": "#/components/parameters/AfterCursor"
           },
           {
+            "name": "tail",
+            "in": "query",
+            "description": "Read up to 100 latest visible events, newest first, with no continuation.\nA nonzero after cursor is invalid in this mode. Resume ordinary polling\nwith the greatest returned cursor.\n",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "project",
             "in": "query",
             "description": "Restrict events to a project ID, key, or slug.",

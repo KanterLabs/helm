@@ -96,10 +96,8 @@ func (s *Store) RoadmapScoped(ctx context.Context, projectID string, projectIDs 
 	roadmap.UpcomingTasks = roadmap.Upcoming
 	roadmap.OverdueCount = roadmap.Overdue
 	roadmap.DueSoonCount = roadmap.DueSoon
-	for i := range roadmap.Upcoming {
-		if err := s.enrichTaskAt(ctx, &roadmap.Upcoming[i], nowTime); err != nil {
-			return roadmap, err
-		}
+	if err := s.enrichTaskPage(ctx, roadmap.Upcoming, nowTime); err != nil {
+		return roadmap, err
 	}
 	if err := s.populateTaskDependencySummaries(ctx, roadmap.Upcoming); err != nil {
 		return roadmap, err

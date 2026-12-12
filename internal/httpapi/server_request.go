@@ -157,6 +157,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.logJSON(map[string]any{"level": "error", "msg": "panic recovered", "request_id": safeLogToken(requestID), "route": metricRoute(r.URL.Path)})
 			s.writeError(w, http.StatusInternalServerError, "internal_error", "internal server error", nil)
 		}
+		if isBodyBearingMethod(r.Method) && responseStatus(w) >= 200 && responseStatus(w) < 300 {
+			s.wakeWorkReaders()
+		}
 		s.logRequest(requestID, r.Method, r.URL.Path, responseStatus(w), time.Since(started), identity, hasIdentity)
 	}()
 	if s.serveLegacyOrigin(w, r) {

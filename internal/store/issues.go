@@ -177,10 +177,8 @@ func (s *Store) listIssues(ctx context.Context, filter TaskFilter, allowExtra bo
 	if hasMore {
 		result = result[:filter.Limit]
 	}
-	for i := range result {
-		if err := s.enrichTaskAt(ctx, &result[i], readAt); err != nil {
-			return nil, false, err
-		}
+	if err := s.enrichTaskPage(ctx, result, readAt); err != nil {
+		return nil, false, err
 	}
 	if err := s.populateTaskReleaseReferences(ctx, result); err != nil {
 		return nil, false, err

@@ -41,6 +41,16 @@ components:
           type: string
           minLength: 1
           maxLength: 500
+        initial_checklist:
+          description: |
+            Ordered open items to create atomically with an open task. Text must
+            be nonblank with at most 100000 UTF-8 bytes across all items.
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            minLength: 1
+            maxLength: 1000
         kind:
           $ref: "#/components/schemas/TaskKind"
           default: task

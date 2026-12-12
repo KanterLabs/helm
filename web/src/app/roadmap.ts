@@ -80,18 +80,12 @@ export async function loadRoadmap(projectId = roadmapData.roadmapProjectId): Pro
 export async function loadRoadmapLiveWork(projectId: string | undefined, parentRequestId: number): Promise<void> {
   const requestId = ++roadmapData.roadmapLiveRequest;
   const requestedSession = session.sessionGeneration;
-  const scopeProjects = projectId
-    ? workspace.projects.filter((project) => project.id === projectId)
-    : [...workspace.projects];
   roadmapData.roadmapLiveLoading = true;
   roadmapData.roadmapLiveError = '';
   try {
     const [workResult, columnResults] = await Promise.all([
       api.allMyWork({ view: 'live', ...(projectId ? { project: projectId } : {}) }),
-      Promise.all(scopeProjects.map(async (project) => ({
-        projectId: project.id,
-        columns: (await api.listAllColumns(project.id)).data
-      })))
+      api.workContext(projectId)
     ]);
     if (
       requestId !== roadmapData.roadmapLiveRequest
@@ -102,7 +96,10 @@ export async function loadRoadmapLiveWork(projectId: string | undefined, parentR
       || !session.user
     ) return;
     roadmapData.roadmapLiveTasks = workResult.data;
-    roadmapData.roadmapLiveColumnsByProject = Object.fromEntries(columnResults.map((result) => [result.projectId, result.columns]));
+    roadmapData.roadmapLiveColumnsByProject = columnResults.columns.reduce<Record<string, typeof columnResults.columns>>((byProject, column) => {
+      (byProject[column.project_id] ??= []).push(column);
+      return byProject;
+    }, {});
     observeWorkTransitions(roadmapData.roadmapLiveTasks);
   } catch (error) {
     if (

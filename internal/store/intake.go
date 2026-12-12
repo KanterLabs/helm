@@ -95,10 +95,8 @@ func (s *Store) listIntake(ctx context.Context, filter IntakeFilter, cursor inta
 	if more {
 		result = result[:filter.Limit]
 	}
-	for i := range result {
-		if err := s.enrichTaskAt(ctx, &result[i], readAt); err != nil {
-			return nil, false, err
-		}
+	if err := s.enrichTaskPage(ctx, result, readAt); err != nil {
+		return nil, false, err
 	}
 	if err := s.populateTaskDependencySummaries(ctx, result); err != nil {
 		return nil, false, err

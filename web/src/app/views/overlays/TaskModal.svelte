@@ -1,9 +1,11 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import AssigneePicker from '../../../lib/components/AssigneePicker.svelte';
   // Ordinary New task dialog: title first, then destination and optional
   // details. Task drafting with Luna is retired from this form (TC-318); its
   // dormant exports remain until TC-325 retires the shared runtime consumers.
+  import TaskTemplates from './TaskTemplates.svelte';
   import PwaStatus from '../../../lib/components/PwaStatus.svelte';
   import { projectCapacity, projectCapacityAction } from '../../../lib/capacity';
   import { beforePwaUpdate } from '../../pwaGuard';
@@ -31,7 +33,7 @@
     {#if taskModal.taskModalError}<div class="inline-alert error" role="alert"><span>!</span>{taskModal.taskModalError}</div>{/if}
     <form aria-busy={taskModal.taskModalCreating} on:submit|preventDefault={createGlobalTask}><fieldset class="task-create-fields" disabled={locked}>
       <label class="task-title-field">Task title<input data-dialog-initial-focus autocomplete="off" bind:value={taskModal.taskModalTitle} placeholder="What needs doing?" /></label>
-      <label>Description <span class="optional">Optional · Markdown supported</span><textarea rows="3" bind:value={taskModal.taskModalDescription} placeholder="What is the next step, and how will you know it’s done?"></textarea></label>
+      <TaskTemplates />
       {#if parentTask}<p class="task-parent-note">This task will be created as a child of <strong>{parentTask.key}</strong>.</p>{/if}
       <fieldset class="task-create-group"><legend>Destination</legend>
         <div class="task-create-grid"><label>Project<select bind:value={taskModal.taskModalProjectId} on:change={changeTaskModalProject}>{#each workspace.navProjects as project}<option value={project.id}>{project.key} · {project.name}</option>{/each}</select></label><label>Column<select bind:value={taskModal.taskModalColumnId} disabled={taskModal.taskModalLoading || !taskModal.taskModalColumns.length}>{#each taskModal.taskModalColumns as column}<option value={column.id}>{column.name}</option>{/each}</select></label></div>
@@ -41,7 +43,7 @@
       </fieldset>
       <fieldset class="task-create-group"><legend>Details <span class="optional">Optional</span></legend>
         <div class="task-create-grid"><label>Priority<select bind:value={taskModal.taskModalPriority}><option value="urgent">Urgent</option><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></select></label><label>Due date<input type="date" bind:value={taskModal.taskModalDueDate} /></label>
-          <label>Assignee<input bind:value={taskModal.taskModalAssignee} placeholder="Actor ID" /></label><label>Focus<select aria-label="Focus" bind:value={taskModal.taskModalReleaseId}><option value="">No focus</option>{#each plannedFocus as release}<option value={release.id}>{release.name}</option>{/each}</select></label></div>
+          <AssigneePicker project={taskModal.taskModalProjectId} bind:value={taskModal.taskModalAssignee} disabled={locked} /><label>Focus<select aria-label="Focus" bind:value={taskModal.taskModalReleaseId}><option value="">No focus</option>{#each plannedFocus as release}<option value={release.id}>{release.name}</option>{/each}</select></label></div>
       </fieldset>
     </fieldset>{#if taskModal.taskModalCreating}<p role="status">Saving… Keep this form open while the result is confirmed.</p>{/if}<div class="modal-actions"><button class="text-button" type="button" disabled={locked} on:click={closeTaskModal}>Cancel</button><button class="button primary" type="submit" disabled={!canSubmit}>{#if taskModal.taskModalCreating}<span class="button-spinner"></span>{/if}{taskModal.taskModalCreating ? 'Saving…' : creation.taskCreation ? 'Retry original submission' : 'Create task'}</button></div>
     </form>

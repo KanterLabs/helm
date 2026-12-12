@@ -15,6 +15,8 @@ import { bulk } from './state/bulk.svelte';
 import { drawer } from './state/drawer.svelte';
 import { issues } from './state/issues.svelte';
 import { live } from './state/live.svelte';
+import { palette } from './state/palette.svelte';
+import { closeCommandPaletteWithoutFocus } from './palette';
 import { myWork } from './state/myWork.svelte';
 import { nav } from './state/nav.svelte';
 import { releasePlan } from './state/releasePlan.svelte';
@@ -36,6 +38,12 @@ export async function resetSessionWorkspace(): Promise<void> {
   clearAnnouncement();
   session.sessionGeneration += 1;
   session.user = null;
+  closeCommandPaletteWithoutFocus();
+  palette.boardChoices = [];
+  palette.recentIssues=[];
+  palette.commandSearchTasks=[];
+  palette.commandSearchProjects=[];
+  palette.commandSearchViews=[];
   board.boardMutationRequest += 1;
   drawer.taskActionLoading = '';
   workspace.projectListRequest += 1;
@@ -62,6 +70,7 @@ export async function resetSessionWorkspace(): Promise<void> {
   board.labels = [];
   releasePlan.releases = [];
   releasePlan.releasesByProject = {};
+  releasePlan.focusOptions = [];
   releasePlan.releaseSelectedId = '';
   releasePlan.releaseQueue = null;
   releasePlan.releaseQueueError = '';
@@ -95,6 +104,8 @@ export async function resetSessionWorkspace(): Promise<void> {
   roadmapData.roadmapActorsLoaded = false;
   roadmapData.roadmapActorsLoading = false;
   live.events = [];
+  myWork.panel = 'tasks';
+  myWork.reviewProject = '';
   live.eventsCursor = undefined;
   settings.codexAccount = null;
   settings.codexLogin = null;
@@ -112,6 +123,7 @@ export async function resetSessionWorkspace(): Promise<void> {
   beta.betaBuildRequest += 1;
   beta.betaSwitchRequest += 1;
   clearBetaState();
+  live.stopStream?.();
   if (live.pollTimer) window.clearInterval(live.pollTimer);
   if (live.pulseTimer) window.clearInterval(live.pulseTimer);
   if (live.livenessRefreshTimer) window.clearInterval(live.livenessRefreshTimer);

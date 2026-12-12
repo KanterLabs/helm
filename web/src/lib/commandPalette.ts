@@ -1,6 +1,6 @@
 import type { Project, SavedView, Task } from './types';
 
-export type CommandView = 'board' | 'timeline' | 'issues' | 'my-work' | 'roadmap' | 'search' | 'audits' | 'settings';
+export type CommandView = 'board' | 'timeline' | 'intake' | 'issues' | 'my-work' | 'roadmap' | 'search' | 'audits' | 'settings';
 export type CommandAction = 'new-task' | 'report-bug' | 'toggle-theme';
 
 type CommandChoiceBase = {
@@ -10,6 +10,7 @@ type CommandChoiceBase = {
 };
 
 export type CommandChoice =
+  | (CommandChoiceBase & { kind: 'filter'; filter: 'handoff' | 'waiting' | 'stale' | 'all' })
   | (CommandChoiceBase & { kind: 'action'; action: CommandAction })
   | (CommandChoiceBase & { kind: 'view'; view: CommandView })
   | (CommandChoiceBase & { kind: 'project'; project: Project })
@@ -57,9 +58,14 @@ export function buildCommandChoices({
     { kind: 'action', id: 'report-bug', action: 'report-bug', label: 'Report bug', hint: 'Record a regression or unexpected behavior' },
     { kind: 'action', id: 'toggle-theme', action: 'toggle-theme', label: 'Toggle theme', hint: theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode' },
     { kind: 'view', id: 'search', view: 'search', label: 'Search everything', hint: 'Find tasks across every project' },
+    { kind: 'view', id: 'intake', view: 'intake', label: 'Intake', hint: 'Review tickets and bugs' },
+    { kind: 'filter', id:'filter-handoff', filter:'handoff', label:'Filter handoffs', hint:'Current board' },
+    { kind: 'filter', id:'filter-waiting', filter:'waiting', label:'Filter waiting tasks', hint:'Current board' },
+    { kind: 'filter', id:'filter-stale', filter:'stale', label:'Filter stale updates', hint:'Current board' },
+    { kind: 'filter', id:'filter-all', filter:'all', label:'Clear board filters', hint:'Current board' },
     { kind: 'view', id: 'issues', view: 'issues', label: 'Issues', hint: 'Track and triage reported bugs' },
-    { kind: 'view', id: 'my-work', view: 'my-work', label: 'My work', hint: 'Assigned and claimed tasks' },
-    { kind: 'view', id: 'roadmap', view: 'roadmap', label: 'Roadmap overview', hint: 'Progress across every project' },
+    { kind: 'view', id: 'my-work', view: 'my-work', label: 'Work', hint: 'My work, agents and review' },
+    { kind: 'view', id: 'roadmap', view: 'roadmap', label: 'Progress', hint: 'Roadmap across all projects' },
     { kind: 'view', id: 'settings', view: 'settings', label: 'Settings', hint: 'Agents, tokens, and appearance' },
     ...allProjects.map((project) => ({ kind: 'project' as const, id: project.id, project, label: project.name, hint: project.key })),
     ...savedViews.map((savedView) => ({ kind: 'saved-view' as const, id: savedView.id, savedView, label: savedView.name, hint: savedView.shared ? 'Shared saved view' : 'Saved view' })),
@@ -73,8 +79,15 @@ export function buildCommandChoices({
 
 export function filterCommandChoices(choices: CommandChoice[], query: string): CommandChoice[] {
   const normalized = query.trim().toLowerCase();
-  if (!normalized) return choices;
-  return choices.filter((choice) => `${choice.label} ${choice.hint}`.toLowerCase().includes(normalized));
+  if (!normalized) return choices.slice(0,60);
+  return choices.map(choice => {
+    const label=choice.label.toLowerCase();
+    const hint=choice.hint.toLowerCase();
+    const rank = hint.split(' · ')[0]===normalized ? 0 : label===normalized ? 1 :
+      label.startsWith(normalized) || hint.startsWith(normalized) ? 2 :
+      (label+' '+hint).includes(normalized) ? 3 : 4;
+    return {choice,rank};
+  }).filter(item=>item.rank<4).sort((a,b)=>a.rank-b.rank).slice(0,60).map(item=>item.choice);
 }
 
 export function commandChoiceId(choice: CommandChoice): string {

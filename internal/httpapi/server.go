@@ -18,6 +18,8 @@ import (
 )
 
 type Server struct {
+	workMu          sync.Mutex
+	workWake        chan struct{}
 	Store           *store.Store
 	Auth            *auth.Manager
 	Cfg             config.Config
