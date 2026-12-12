@@ -18,12 +18,22 @@ export async function selfDemotionReconciles(browser: Browser, info: TestInfo, f
   expect(promoted.status()).toBe(200);
   const context = await signedInContext(browser, person.email, person.password);
   const page = await context.newPage();
+  // Attach interception before startup traffic and the live subscription.
+  // Only switch the outage on after the initial authenticated load.
+  let statusDown = false;
+  if (failStatus) {
+    await page.route('**/api/v1/auth/status', (route) => statusDown ? route.abort('failed') : route.continue());
+  }
   await page.goto('/settings');
   const nav = page.getByRole('navigation', { name: 'Primary navigation' });
   await expect(nav.getByText(project.name, { exact: true })).toBeVisible();
   const editor = await openEditor(page, person.name, person.email);
   await editor.getByLabel('Workspace role').selectOption('member');
-  if (failStatus) await page.route('**/api/v1/auth/status', (route) => route.abort('failed'));
+  if (failStatus) {
+    statusDown = true;
+    expect(await page.evaluate(() => fetch('/api/v1/auth/status').then(() => false, () => true)),
+      'auth status is unreachable in this page before saving').toBe(true);
+  }
   const saved = page.waitForResponse((response) => isPath(response.url(), `/api/v1/members/${member.id}`) && response.request().method() === 'PATCH');
   await editor.getByRole('button', { name: 'Save changes' }).click();
   const response = await saved;
@@ -32,6 +42,10 @@ export async function selfDemotionReconciles(browser: Browser, info: TestInfo, f
   await expect(membersRegion(page)).toHaveCount(0);
   await expect(nav.getByText(project.name, { exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Your account' })).toContainText('No projects granted');
+  const me = await context.request.get('/api/v1/auth/me');
+  expect(me.status()).toBe(200);
+  expect(await me.json()).toMatchObject({ id: member.id, workspace_role: 'member' });
+  expect((await context.request.get('/api/v1/members')).status()).toBe(403);
   await attachScreenshot(info, page, `self-demotion-${failStatus ? 'status-down' : 'normal'}.png`);
   await context.close();
   await root.close();
