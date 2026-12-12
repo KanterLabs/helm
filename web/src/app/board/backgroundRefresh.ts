@@ -29,6 +29,10 @@ export async function refreshBoardInBackground(target?: Set<string>): Promise<bo
     || (workspace.view !== 'board' && workspace.view !== 'timeline')
     || !workspace.activeProject
     || board.boardLoading
+    // Let the pending filter reload own its query and cursor. Otherwise an
+    // event can publish a first filtered page before the scheduled reset.
+    || board.boardCriteriaTransition
+    || board.boardFilterTimer !== undefined
     || Object.values(board.boardPages).some((page) => page.loading)
   ) return false;
   if (live.boardBackgroundInFlight) {

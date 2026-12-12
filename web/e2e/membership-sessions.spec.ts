@@ -118,7 +118,7 @@ test('real: owner creates, grants, edits, disables and reactivates a member from
   expect(await workspaceContext()).toEqual({columns: [], focus: []});
   for (const section of ['health','dependencies','recap','history']) {
     const response = await memberContext.request.get('/api/v1/work-insights?section='+section);
-    expect(response.status()).toBe(200);
+    expect(response.status(), 'no-grant ' + section + ' response').toBe(200);
     expect(await response.json()).toEqual({data: [], partial: false});
   }
   await attachCapture(info, 'workspace-grants.json', {visibleProjects: [1, 1, 0], deniedReads: 4, emptyInsightSections: 4});

@@ -136,7 +136,10 @@ test('unified intake, project health, recap and agent history are reachable', as
   await page.getByRole('button', { name: 'Progress', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: 'Project health' })).toBeVisible();
   await page.getByRole('button', { name: 'Agent history', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Agent history' })).toBeVisible();
+  const history = page.getByRole('region', { name: 'Agent history' });
+  await expect(
+    history.getByRole('table').or(history.getByText('No agent activity in the last 30 days.'))
+  ).toBeVisible();
   await capture(page, info, 'agent-history');
   await page.getByRole('button', { name: 'Work', exact: true }).first().click();
   await page.getByRole('button', { name: 'Since you were away', exact: true }).click();

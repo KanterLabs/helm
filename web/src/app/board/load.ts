@@ -1,4 +1,5 @@
 // Loading board metadata and column pages.
+import { tick } from 'svelte';
 import { api } from '../../lib/api';
 import { boardColumnRequestIsCurrent, isRecoverableBoardCursorConflict } from '../../lib/boardOrdering';
 import { mergeAuthoritativeTaskList } from '../../lib/liveness';
@@ -91,6 +92,11 @@ export async function loadBoard(options: BoardLoadOptions = {}): Promise<boolean
     board.boardError = boardMetadataErrorMessage(board.boardMetadataErrors);
     board.columns = columnResult.data;
     board.labels = labelResult.data;
+    // Local filtering can reveal a keyboard target before the debounced
+    // server query replaces the column. Remember it only for this reload.
+    const focusedTask = options.criteriaRevision !== undefined
+      ? document.activeElement?.getAttribute('data-task-trigger')
+      : null;
     invalidateBoardColumnRequests(Object.keys(board.boardPages));
     board.boardPages = Object.fromEntries(board.columns.map((column) => [column.id, emptyBoardColumnPage()]));
     board.boardCardOffsets = {};
@@ -99,6 +105,14 @@ export async function loadBoard(options: BoardLoadOptions = {}): Promise<boolean
     const pageResults = await Promise.all(
       [...board.columns].sort((a, b) => a.position - b.position).map((column) => loadBoardColumn(column.id, { reset: true, mutationSnapshot }))
     );
+    if (focusedTask) {
+      await tick();
+      if (requestId === board.boardRequest && requestedSession === session.sessionGeneration
+        && requestedCriteriaRevision === board.boardCriteriaRevision && workspace.view === 'board'
+        && workspace.activeProject?.id === project.id && document.activeElement === document.body) {
+        document.querySelector<HTMLElement>(`[data-task-trigger="${CSS.escape(focusedTask)}"]`)?.focus();
+      }
+    }
     return pageResults.every(Boolean);
   } catch (error) {
     if (

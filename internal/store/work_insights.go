@@ -151,7 +151,7 @@ func (s *Store) WorkHistory(ctx context.Context, ids []string) ([]AgentHistory, 
  WHERE prev IS NULL OR state<>prev OR previous_actor IS NOT actor_id WINDOW w AS (PARTITION BY task_id ORDER BY cursor))
  SELECT a.name, COALESCE(SUM(state='done'),0),COALESCE(SUM(state='handoff'),0),COALESCE(SUM(state='handoff' AND next='done'),0),
  COALESCE(SUM(state='handoff' AND next IN ('working','returned')),0),
- CAST(SUM(CASE WHEN state='waiting' AND until_at IS NOT NULL THEN MAX(0,ROUND((julianday(until_at)-julianday(created_at))*86400)) ELSE 0 END) AS INTEGER)
+ CAST(SUM(CASE WHEN state='waiting' AND until_at IS NOT NULL THEN MAX(0,ROUND((julianday(until_at)-julianday(x.created_at))*86400)) ELSE 0 END) AS INTEGER)
  FROM transitions x JOIN actors a ON a.id=x.actor_id AND a.kind='agent'
  GROUP BY a.id ORDER BY SUM(state='handoff') DESC,a.name,a.id LIMIT 201`, args...)
 	if err != nil {

@@ -43,4 +43,4 @@ New workspace reads require a human session and honor its project grants. The [A
 
 ## Verification
 
-Run `test/e2e/run.sh workspace-roadmap.spec.ts` against the disposable Helm binary. Each journey leaves a screenshot or sanitized response among the Playwright attachments. The normal supervisor also writes checksums and a machine-readable report. Use only the synthetic fixture. No production data or account material belongs in evidence.
+Run `test/e2e/run.sh workspace-roadmap.spec.ts workspace-agent-history.spec.ts` against the disposable Helm binary. Each journey leaves a screenshot or sanitized response among the Playwright attachments. The normal supervisor also writes checksums and a machine-readable report. Use only the synthetic fixture. No production data or account material belongs in evidence.
