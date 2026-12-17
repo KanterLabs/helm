@@ -40,10 +40,9 @@
 
   <div class="sidebar-scroll">
     <nav class="nav-links" aria-label="Workspace views">
-      <button class:active={workspace.view === 'my-work'} type="button" aria-label="My work" aria-current={workspace.view === 'my-work' ? 'page' : undefined} data-nav-tip="My work" on:click={() => navTo(() => setView('my-work'))}><span class="nav-icon"><NavIcon name="my-work" /></span><span class="nav-label">My work</span>{#if nav.sidebarCountsStatus === 'known' && nav.sidebarCounts}<span class="nav-count" class:zero={!nav.sidebarCounts.my_work}>{nav.sidebarCounts.my_work}</span>{/if}</button>
-      <button class:active={workspace.view === 'issues'} type="button" aria-label="Issues" aria-current={workspace.view === 'issues' ? 'page' : undefined} data-nav-tip="Issues" on:click={() => navTo(() => setView('issues'))}><span class="nav-icon"><NavIcon name="issues" /></span><span class="nav-label">Issues</span>{#if nav.sidebarCountsStatus === 'known' && nav.sidebarCounts}<span class="nav-count" class:zero={!nav.sidebarCounts.issues}>{nav.sidebarCounts.issues}</span>{/if}</button>
-      <button class:active={workspace.view === 'tickets'} type="button" aria-label="Tickets" aria-current={workspace.view === 'tickets' ? 'page' : undefined} data-nav-tip="Tickets" on:click={() => navTo(() => setView('tickets'))}><span class="nav-icon"><NavIcon name="tickets" /></span><span class="nav-label">Tickets</span></button>
-      <button class:active={workspace.view === 'roadmap' && !roadmapData.roadmapProjectId} type="button" aria-label="Roadmap" aria-current={workspace.view === 'roadmap' && !roadmapData.roadmapProjectId ? 'page' : undefined} data-nav-tip="Roadmap" on:click={() => navTo(() => setView('roadmap'))}><span class="nav-icon"><NavIcon name="roadmap" /></span><span class="nav-label">Roadmap</span></button>
+      <button class:active={workspace.view === 'my-work'} type="button" aria-label="Work" aria-current={workspace.view === 'my-work' ? 'page' : undefined} data-nav-tip="Work" on:click={() => navTo(() => setView('my-work'))}><span class="nav-icon"><NavIcon name="my-work" /></span><span class="nav-label">Work</span>{#if nav.sidebarCountsStatus === 'known' && nav.sidebarCounts}<span class="nav-count" class:zero={!nav.sidebarCounts.my_work} title={nav.sidebarCounts.view === 'live' ? 'Tasks with agent updates' : 'Assigned or claimed by you'}>{nav.sidebarCounts.my_work}</span>{/if}</button>
+      <button class:active={['intake','issues','tickets'].includes(workspace.view)} type="button" aria-label="Intake" aria-current={['intake','issues','tickets'].includes(workspace.view) ? 'page' : undefined} data-nav-tip="Intake" on:click={() => navTo(() => setView('intake'))}><span class="nav-icon"><NavIcon name="issues" /></span><span class="nav-label">Intake</span>{#if nav.sidebarCountsStatus==='known' && nav.sidebarCounts?.needs_triage!==undefined}<span class="nav-count" class:zero={!nav.sidebarCounts.needs_triage} title="Needs triage">{nav.sidebarCounts.needs_triage}</span>{/if}</button>
+      <button class:active={workspace.view === 'roadmap' && !roadmapData.roadmapProjectId} type="button" aria-label="Progress" aria-current={workspace.view === 'roadmap' && !roadmapData.roadmapProjectId ? 'page' : undefined} data-nav-tip="Progress" on:click={() => navTo(() => setView('roadmap'))}><span class="nav-icon"><NavIcon name="roadmap" /></span><span class="nav-label">Progress</span></button>
     </nav>
 
     {#snippet projectRow(project: Project)}
@@ -104,6 +103,15 @@
         {/if}
       {/if}
     </div>
+    <nav class="nav-links operations" aria-label="Operations">
+      <div class="section-label"><span>Operations</span></div>
+      {#if workspace.activeProject}
+        <button type="button" class:active={workspace.view==='audits'} aria-current={workspace.view==='audits'?'page':undefined} aria-label="Audits" data-nav-tip={'Audits · '+workspace.activeProject.name} on:click={()=>openProjectNavItem('audits')}>
+          <span class="nav-icon"><NavIcon name="audits" /></span><span class="nav-label">Audits · {workspace.activeProject.key}</span>
+        </button>
+      {/if}
+    {#if signedInUser.admin}<button class:active={workspace.view === 'admin'} class="operations-metrics" type="button" aria-label="Admin metrics" aria-current={workspace.view === 'admin' ? 'page' : undefined} data-nav-tip="Metrics" on:click={() => navTo(() => setView('admin'))}><span class="nav-icon"><NavIcon name="metrics" /></span><span class="nav-label">Metrics</span><span class="nav-count">beta</span></button>{/if}
+    </nav>
   </div>
 
   <div class="sidebar-bottom">
@@ -170,7 +178,6 @@
         {/if}
       </div>
     {/if}
-    {#if signedInUser.admin}<button class:active={workspace.view === 'admin'} class="settings-link" type="button" aria-label="Admin metrics" aria-current={workspace.view === 'admin' ? 'page' : undefined} data-nav-tip="Metrics" on:click={() => navTo(() => setView('admin'))}><span class="nav-icon"><NavIcon name="metrics" /></span><span class="nav-label">Metrics</span><span class="nav-count">beta</span></button>{/if}
     <button class:active={workspace.view === 'settings'} class="settings-link" type="button" aria-label="Settings" aria-current={workspace.view === 'settings' ? 'page' : undefined} data-nav-tip="Settings" on:click={() => navTo(() => setView('settings'))}><span class="nav-icon"><NavIcon name="settings" /></span><span class="nav-label">Settings</span></button>
     <div class="account">
       <button bind:this={nav.accountMenuTrigger} class="user-chip" type="button" aria-label="Account menu" aria-haspopup="menu" aria-expanded={nav.accountMenuOpen} data-nav-tip={signedInUser.name} on:click={() => toggleNavMenu('account')}><span class="avatar" class:agent={signedInUser.kind === 'agent'}>{projectInitials({ name: signedInUser.name, key: signedInUser.name })}</span><span class="user-copy"><strong>{signedInUser.name}</strong><small>{signedInUser.email || (signedInUser.kind === 'agent' ? 'Agent' : 'Workspace member')}</small></span><span class="user-chevron" aria-hidden="true"><NavIcon name="updown" size={14} /></span></button>

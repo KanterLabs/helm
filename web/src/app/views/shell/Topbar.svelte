@@ -52,7 +52,7 @@
       onOpenNotification={openNotification}
     />
     <div class="create-menu">
-      <button bind:this={nav.createMenuTrigger} class="button primary compact-button create-trigger" type="button" aria-label="Create new" aria-haspopup="menu" aria-expanded={nav.createMenuOpen} on:click={() => toggleNavMenu('create')}><NavIcon name="plus" size={14} /><span class="create-trigger-label">New</span><span class="create-trigger-chevron" aria-hidden="true"><NavIcon name="chevron-down" size={12} /></span></button>
+      <button bind:this={nav.createMenuTrigger} class="button compact-button create-trigger" class:primary={workspace.view!=='board' && workspace.view!=='timeline'} class:quiet-button={workspace.view==='board'||workspace.view==='timeline'} type="button" aria-label="Create new" aria-haspopup="menu" aria-expanded={nav.createMenuOpen} on:click={() => toggleNavMenu('create')}><NavIcon name="plus" size={14} /><span class="create-trigger-label">New</span><span class="create-trigger-chevron" aria-hidden="true"><NavIcon name="chevron-down" size={12} /></span></button>
       {#if nav.createMenuOpen}
         <div bind:this={nav.createMenuElement} class="nav-menu create-menu-panel" role="menu" aria-label="Create" tabindex="-1" on:keydown={navMenuKeydown}>
           <button type="button" role="menuitem" disabled={!workspace.activeProject} title={workspace.activeProject ? `New task in ${workspace.activeProject.name}` : 'Select a project first'} on:click={() => createFromMenu('task')}><NavIcon name="board" size={15} /><span>Task</span></button>

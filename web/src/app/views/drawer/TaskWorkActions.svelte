@@ -27,7 +27,7 @@
       {#if task.claim_expires_at}
         <small><time datetime={task.claim_expires_at}>{active ? 'Expires' : 'Expired'} {claimExpiryExact(task.claim_expires_at)}</time> · {claimCountdown(task, live.pulseClock)} · Task version v{task.version}</small>
       {:else}<small>No expiry reported · Task version v{task.version}</small>{/if}
-      {#if expiring}<small class="claim-lease-warning">Expiring soon — renew this claim before it expires.</small>{/if}
+      {#if expiring && ownsClaim}<small class="claim-lease-warning">Expiring soon — renew this claim before it expires.</small>{/if}
     </span>
   </div>
 {/if}
@@ -35,14 +35,14 @@
 <div class="drawer-actions">
   <button class="button quiet-button" type="button"
     title={blocked ? dependencyActionExplanation(task, action === 'renew' ? 'renew this claim' : 'claim this task') : conflict ? `Claim held by ${claimant} · task version v${task.version}` : undefined}
-    disabled={busy || blocked || conflict} onclick={() => runTaskAction(action)}>
+    disabled={busy || Boolean(task.completed_at) || blocked || conflict} onclick={() => runTaskAction(action)}>
     {ownsClaim ? '↻ Renew claim' : conflict ? `Claimed by ${claimant}` : '⚑ Claim task'}
   </button>
   {#if ownsClaim}
     <button class="button quiet-button" type="button" disabled={busy} onclick={() => runTaskAction('release')}>Release claim</button>
   {/if}
-  <button class="button complete-button" type="button" title={blocked ? dependencyActionExplanation(task, 'complete this task') : undefined}
-    disabled={busy || Boolean(task.completed_at) || blocked} onclick={() => runTaskAction('complete')}>
+  <button class="button complete-button" type="button" title={blocked ? dependencyActionExplanation(task, 'complete this task') : task.kind === 'bug' ? 'Resolve the issue below to complete it.' : undefined}
+    disabled={busy || conflict || Boolean(task.completed_at) || blocked || task.kind === 'bug'} onclick={() => runTaskAction('complete')}>
     {task.completed_at ? '✓ Completed' : '✓ Complete'}
   </button>
 </div>

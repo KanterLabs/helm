@@ -14,7 +14,7 @@
   import { focusTrap } from '../../dialogs';
   import { confirmDrawerCommentDelete, deleteDrawerComment, editDrawerComment, postComment } from '../../drawer/actions';
   import { closeDrawer } from '../../drawer/drafts';
-  import { drawerTaskShareUrl } from '../../drawer/open';
+  import { drawerTaskShareUrl, refreshDrawerTask } from '../../drawer/open';
   import { deleteDrawerTask } from '../../drawer/save';
   import { drawerTabKeydown, loadDrawerTimeline, loadOlderDrawerActivity, setDrawerTimelineFilter, setDrawerView } from '../../drawer/timeline';
   import { beforePwaUpdate } from '../../pwaGuard';
@@ -23,6 +23,16 @@
   import { session } from '../../state/session.svelte';
   import { agentLabelForTask, showAgentPulse, taskReleaseName } from '../../taskQueries';
   import DrawerDetails from './DrawerDetails.svelte';
+
+  async function retryDetails() {
+    const task = drawer.drawerTask;
+    if (!task?.board_summary || drawer.drawerLoading) return;
+    drawer.drawerLoading = true;
+    const loaded = await refreshDrawerTask(task.id);
+    if (drawer.drawerTask?.id !== task.id) return;
+    drawer.drawerLoading = false;
+    drawer.drawerError = loaded ? '' : 'Full task details are still unavailable. Try again.';
+  }
 
   // Rendered only while drawer.drawerTask is set (guarded by the parent).
   const drawerTask = $derived(drawer.drawerTask!);
@@ -42,7 +52,13 @@
       <button class:active={drawer.drawerView === 'activity'} id="drawer-activity-tab" class="drawer-tab" type="button" role="tab" aria-selected={drawer.drawerView === 'activity'} aria-controls="drawer-activity-panel" tabindex={drawer.drawerView === 'activity' ? 0 : -1} on:click={() => setDrawerView('activity')} on:keydown={drawerTabKeydown}>Activity</button>
     </div>
     <TaskShareActions taskKey={drawerTask.key} taskUrl={drawerTaskShareUrl(drawerTask)} />
-    {#if drawer.drawerView === 'details'}
+    {#if drawerTask.board_summary}
+      {#if !drawer.drawerLoading}
+        <div class="drawer-alert" role="status">Load the full task before editing.
+          <button type="button" class="text-button" on:click={retryDetails}>Retry</button>
+        </div>
+      {/if}
+    {:else if drawer.drawerView === 'details'}
     <DrawerDetails />
     {:else}
       <div id="drawer-activity-panel" class="drawer-scroll drawer-activity-scroll" role="tabpanel" aria-labelledby="drawer-activity-tab">
@@ -78,6 +94,6 @@
         </section>
       </div>
     {/if}
-    <div class="drawer-delete-wrap"><button class="button danger-button" type="button" disabled={drawer.drawerSaving || drawer.taskActionLoading === drawerTask?.id} on:click={deleteDrawerTask}>Delete task</button></div>
+    <div class="drawer-delete-wrap"><button class="button danger-button" type="button" disabled={drawerTask.board_summary || drawer.drawerSaving || drawer.taskActionLoading === drawerTask?.id} on:click={deleteDrawerTask}>Delete task</button></div>
   </div>
 {/if}

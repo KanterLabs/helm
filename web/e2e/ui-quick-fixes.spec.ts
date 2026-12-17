@@ -35,7 +35,8 @@ test.describe('UI quick fixes', () => {
     await expect(quickAddInput).toBeFocused();
     await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
 
-    await page.getByRole('button', { name: 'Issues', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Intake', exact: true }).first().click();
+    await page.getByRole('navigation', {name:'Intake views'}).getByRole('button',{name:'Issues'}).click();
     const issueSearch = page.getByRole('textbox', { name: 'Search issues' });
     await expect(issueSearch).toBeVisible();
     await page.getByRole('button', { name: 'Search anything', exact: true }).focus();

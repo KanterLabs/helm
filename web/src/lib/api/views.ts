@@ -72,7 +72,7 @@ export function createViewsApi(getApi: () => ViewDelegates) {
     sidebarCounts: (params: { project?: string; view?: WorkView } = {}) =>
       request<SidebarCounts>(pathWithQuery('/sidebar-counts', { project: params.project, view: params.view })),
 
-    search: (params: SearchParams = {}) =>
+    search: (params: SearchParams = {}, signal?: AbortSignal) =>
       request<SearchResponse>(
         pathWithQuery('/search', {
           clear: params.clear,
@@ -93,7 +93,7 @@ export function createViewsApi(getApi: () => ViewDelegates) {
           view: params.view,
           cursor: params.cursor,
           limit: params.limit
-        })
+        }), {signal}
       ).then((result) => ({ ...result, data: result?.data ?? [], next_cursor: result?.next_cursor ?? null })),
 
     searchSavedView: (view: string, params: Omit<SearchParams, 'view'> = {}) =>

@@ -139,6 +139,7 @@ test('connect, review and apply triage through the real Helm server', async ({ b
     const taskPage = `/p/${project.slug}/tasks/${task.key}`;
     const page = await owner.newPage();
     await page.goto(taskPage);
+    await page.getByText('Agent notes and suggestions',{exact:true}).click();
     const panel = page.getByRole('region', { name: 'Triage suggestion' });
     const suggest = panel.getByRole('button', { name: 'Suggest triage', exact: true });
     await expect(panel.getByRole('link', { name: 'Connect an OpenAI key' })).toBeVisible();
@@ -181,6 +182,7 @@ test('connect, review and apply triage through the real Helm server', async ({ b
     await stop(child);
     await start();
     await page.goto(taskPage);
+    await page.getByText('Agent notes and suggestions',{exact:true}).click();
     await expect(suggest).toBeEnabled();
     expect(requests).toHaveLength(2);
     await suggest.click();
@@ -215,6 +217,7 @@ test('connect, review and apply triage through the real Helm server', async ({ b
     expect((await status(await owner.request.get(taskPath))).priority).toBe('urgent');
 
     await page.reload();
+    await page.getByText('Agent notes and suggestions',{exact:true}).click();
     behavior = 'uncertain';
     await suggest.click();
     await expect(panel.getByText('Insufficient context', { exact: true })).toBeVisible();

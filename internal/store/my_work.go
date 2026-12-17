@@ -40,7 +40,17 @@ func (s *Store) listMyWorkFiltered(ctx context.Context, actorID string, projectI
 	timestamp := readAt.Format(time.RFC3339Nano)
 	query := `SELECT ` + taskColumns + ` FROM tasks t JOIN columns c ON c.id=t.column_id`
 	args := []any{}
-	if filter.LiveWork {
+	if filter.ReviewWork {
+		query += ` LEFT JOIN task_agent_work aw ON aw.task_id=t.id JOIN projects p ON p.id=t.project_id
+        WHERE t.deleted_at IS NULL AND t.completed_at IS NULL AND p.archived_at IS NULL AND c.archived_at IS NULL
+        AND (c.semantic_state='blocked'
+        OR ((aw.state IN ('handoff','waiting','verifying') OR julianday(aw.updated_at)<=julianday(?))
+            AND NOT EXISTS (SELECT 1 FROM events m WHERE m.task_id=t.id AND m.type='task.moved'
+              AND m.cursor>coalesce((SELECT max(e.cursor) FROM events e WHERE e.task_id=t.id AND e.type='task.progressed'),0)
+              AND json_extract(m.payload,'$.to_column_state') IN ('backlog','ready')))
+        OR (c.semantic_state='active' AND (t.claimed_by IS NULL OR COALESCE(julianday(t.claim_expires_at),0)<=julianday(?))))`
+		args = append(args, agentWorkStaleCutoff(readAt), timestamp)
+	} else if filter.LiveWork {
 		// Live work is a workspace pulse view rather than an actor-assignment
 		// view: every unfinished task with a pulse in an active project is
 		// eligible, subject to the caller's project allow-list.
@@ -195,10 +205,8 @@ func (s *Store) listMyWorkFiltered(ctx context.Context, actorID string, projectI
 	if hasMore {
 		result = result[:limit]
 	}
-	for i := range result {
-		if err := s.enrichTaskAt(ctx, &result[i], readAt); err != nil {
-			return nil, false, err
-		}
+	if err := s.enrichTaskPage(ctx, result, readAt); err != nil {
+		return nil, false, err
 	}
 	if err := s.populateTaskDependencySummaries(ctx, result); err != nil {
 		return nil, false, err

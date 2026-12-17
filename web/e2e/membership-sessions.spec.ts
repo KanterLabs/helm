@@ -67,6 +67,23 @@ test('real: owner creates, grants, edits, disables and reactivates a member from
   await expect(nav.getByText(alpha.name)).toBeVisible();
   await expect(nav.getByText(beta.name)).toHaveCount(0);
   expect(await visibleProjectIds(memberContext)).toEqual([alpha.id]);
+
+  // Check the same access boundary through the non-admin workspace reads.
+  const workspaceContext = async () => {
+    const response = await memberContext.request.get('/api/v1/work-context');
+    expect(response.status()).toBe(200);
+    return response.json() as Promise<{ columns: {project_id: string}[], focus: {project_id: string}[] }>;
+  };
+  const granted = await workspaceContext();
+  expect([...new Set(granted.columns.map(c => c.project_id))]).toEqual([alpha.id]);
+  const options = await memberContext.request.get(`/api/v1/projects/${alpha.id}/assignees`);
+  expect(options.status()).toBe(200);
+  const directory = (await options.json()).data;
+  expect(directory.some((row:{name:string}) => row.name === member.name)).toBe(true);
+  for (const row of directory) expect(Object.keys(row).sort()).toEqual(['id', 'kind', 'name']);
+  for (const path of [`projects/${beta.id}/assignees`, `work-insights?project=${beta.id}`, `work-context?project=${beta.id}`, `work-stream?project=${beta.id}`]) {
+    expect((await memberContext.request.get('/api/v1/' + path)).status()).toBe(403);
+  }
   await memberPage.goto('/settings');
   const account = memberPage.getByRole('region', { name: 'Your account' });
   await expect(account).toContainText('Member');
@@ -87,6 +104,7 @@ test('real: owner creates, grants, edits, disables and reactivates a member from
   expect(swap.headers()['idempotency-key'], 'admin writes carry an idempotency key').toBeTruthy();
   await expect(editor.getByRole('status')).toContainText('Changes saved');
   expect(await visibleProjectIds(memberContext)).toEqual([beta.id]);
+  expect([...new Set((await workspaceContext()).columns.map(c => c.project_id))]).toEqual([beta.id]);
 
   await editor.getByRole('checkbox', { name: beta.name }).uncheck();
   await expect(editor).toContainText('No projects selected');
@@ -97,6 +115,13 @@ test('real: owner creates, grants, edits, disables and reactivates a member from
   expect(revoke.postDataJSON()).toEqual({ project_ids: [] });
   await expect(memberRow(page, member.email)).toContainText('No projects');
   expect(await visibleProjectIds(memberContext)).toEqual([]);
+  expect(await workspaceContext()).toEqual({columns: [], focus: []});
+  for (const section of ['health','dependencies','recap','history']) {
+    const response = await memberContext.request.get('/api/v1/work-insights?section='+section);
+    expect(response.status(), 'no-grant ' + section + ' response').toBe(200);
+    expect(await response.json()).toEqual({data: [], partial: false});
+  }
+  await attachCapture(info, 'workspace-grants.json', {visibleProjects: [1, 1, 0], deniedReads: 4, emptyInsightSections: 4});
   await memberPage.reload();
   await expect(account).toContainText('No projects granted');
 

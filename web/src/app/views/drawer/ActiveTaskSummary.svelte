@@ -5,7 +5,7 @@
 
   let { task, onCard = false }: { task: Task; onCard?: boolean } = $props();
   const owner = $derived(activeTaskOwner(task, live.pulseClock));
-  const nextAction = $derived(task.next_action?.trim() || task.agent_work?.next_action?.trim());
+  const nextAction = $derived(task.agent_work?.next_action?.trim() || task.next_action?.trim());
   const checklist = $derived(task.checklist_summary);
 </script>
 

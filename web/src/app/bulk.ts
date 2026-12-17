@@ -78,6 +78,7 @@ export function resetBulkForm() {
   bulk.bulkOperation = 'priority';
   bulk.bulkPriority = 'normal';
   bulk.bulkAssignee = '';
+  bulk.bulkUnassign = false;
   bulk.bulkLabels = '';
   bulk.bulkDueDate = '';
   bulk.bulkDestinationColumnId = board.sortedColumns.find((column) => column.semantic_state === 'ready')?.id
@@ -121,7 +122,7 @@ export function buildBulkMutations(reviewTasks: readonly Task[] = bulk.bulkRevie
       mutation.expected_source_column_id = task.column_id;
       mutation.source = 'bulk-ui';
     } else if (bulk.bulkOperation === 'assign') {
-      mutation.assignee = bulk.bulkAssignee.trim() || null;
+      mutation.assignee = bulk.bulkUnassign ? null : bulk.bulkAssignee.trim();
     } else if (bulk.bulkOperation === 'priority') {
       mutation.priority = bulk.bulkPriority;
     } else if (bulk.bulkOperation === 'labels') {
@@ -143,6 +144,10 @@ export function bulkResultLabel(status: string): string {
 
 export async function submitBulkChanges() {
   if (!workspace.activeProject || !bulk.bulkReviewTasks.length || bulk.bulkSubmitting) return;
+  if (bulk.bulkOperation === 'assign' && !bulk.bulkUnassign && !bulk.bulkAssignee) {
+    bulk.bulkError = 'Choose an assignee or explicitly remove the existing assignments.';
+    return;
+  }
   if (bulk.bulkOperation === 'move' && !bulk.bulkDestinationColumnId) {
     bulk.bulkError = 'Choose a destination column.';
     return;

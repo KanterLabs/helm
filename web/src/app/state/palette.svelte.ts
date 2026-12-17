@@ -1,12 +1,15 @@
 // Reactive state: Command palette query, results and search.
 import { buildCommandChoices, commandChoiceId, filterCommandChoices } from '../../lib/commandPalette';
-import type { Project, SavedView, Task } from '../../lib/types';
+import type { Column, Project, SavedView, Task } from '../../lib/types';
 import { platformShortcut } from '../../lib/ui';
-import { board } from './board.svelte';
 import { issues } from './issues.svelte';
 import { workspace } from './workspace.svelte';
 
 class PaletteState {
+  boardChoices = $state.raw<Task[]>([]);
+  commandActionTask = $state.raw<Task | undefined>();
+  actionColumns = $state.raw<Column[]>([]);
+  recentIssues = $state.raw<Task[]>([]);
   commandOpen = $state.raw(false);
   commandQuery = $state.raw('');
   commandIndex = $state.raw(0);
@@ -24,13 +27,13 @@ class PaletteState {
   // Derived values
   commandChoices = $derived(filterCommandChoices(buildCommandChoices({
     projects: workspace.orderedProjects,
-    tasks: board.tasks,
-    issueTasks: issues.issueTasks,
+    tasks: palette.boardChoices,
+    issueTasks: [...palette.recentIssues,...issues.issueTasks],
     searchProjects: palette.commandSearchProjects,
     searchTasks: palette.commandSearchTasks,
     savedViews: palette.commandSearchViews,
     theme: workspace.theme
-  }), palette.commandQuery));
+  }).filter(item=>item.kind!=='filter'||Boolean(workspace.activeProject)), palette.commandQuery));
   activeCommandOptionId = $derived(palette.commandChoices[palette.commandIndex] ? commandChoiceId(palette.commandChoices[palette.commandIndex]) : '');
 }
 

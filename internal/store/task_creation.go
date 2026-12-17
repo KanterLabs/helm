@@ -152,6 +152,29 @@ func (s *Store) createTask(ctx context.Context, projectID string, input TaskInpu
 			}
 			return insertErr
 		}
+		if err := checkAssignment(ctx, tx, assignee, nil); err != nil {
+			return err
+		}
+		if len(validated.InitialChecklist) > MaxTaskChecklistItems {
+			return invalid("too many checklist items", nil)
+		}
+		if len(validated.InitialChecklist) > 0 && destinationState == "completed" {
+			return invalid("create a task with a checklist in an open column", nil)
+		}
+		size := 0
+		for pos, text := range validated.InitialChecklist {
+			item, err := normalizeChecklistItemInput(ChecklistItemInput{Text: &text}, true)
+			if err != nil {
+				return err
+			}
+			size += len(*item.Text)
+			if size > MaxTaskChecklistTextBytes {
+				return invalid("checklist text is too long", nil)
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO task_checklist_items(id,task_id,text,position,completed,created_at,updated_at) VALUES(?,?,?,?,0,?,?)`, newID(), id, *item.Text, pos, created, created); err != nil {
+				return err
+			}
+		}
 		if validated.LabelsSet {
 			if err := replaceTaskLabels(ctx, tx, id, project.ID, validated.Labels); err != nil {
 				return err

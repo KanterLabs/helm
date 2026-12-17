@@ -100,6 +100,18 @@ components:
           format: double
           minimum: 0
           maximum: 1000000000000
+        board_summary:
+          type: boolean
+          description: True for compact board previews that require a detail read before editing.
+        assignee_name:
+          type: string
+          description: Display name of the assignee, when available.
+        claim_name:
+          type: string
+          description: Display name of the recorded claimant. Check claim expiry before showing ownership.
+        agent_name:
+          type: string
+          description: Display name of the actor who last reported progress.
         assignee:
           $ref: "#/components/schemas/Identifier"
           description: Assignee actor ID; omitted when unassigned.

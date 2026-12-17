@@ -9,6 +9,11 @@
           "view"
         ],
         "properties": {
+          "needs_triage": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Distinct visible tickets and bugs needing triage."
+          },
           "issues": {
             "type": "integer",
             "minimum": 0,

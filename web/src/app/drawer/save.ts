@@ -117,7 +117,7 @@ export async function deleteProjectLabel(label: Label) {
 }
 
 export async function saveTask(silent = false): Promise<boolean> {
-  if (drawer.drawerSaving) return false;
+  if (drawer.drawerSaving || drawer.drawerTask?.board_summary) return false;
   if (!drawer.drawerTask || !drawer.draftTitle.trim()) {
     drawer.drawerError = 'A task needs a title.';
     return false;

@@ -17,15 +17,16 @@ type Event struct {
 }
 
 type TaskFilter struct {
-	State      string
-	Column     string
-	Priority   string
-	Label      string
-	Assignee   string
-	Kind       string
-	Severity   string
-	Reporter   string
-	Resolution string
+	BoardSummary bool
+	State        string
+	Column       string
+	Priority     string
+	Label        string
+	Assignee     string
+	Kind         string
+	Severity     string
+	Reporter     string
+	Resolution   string
 	// ReleaseID filters explicit release membership. The value "unassigned"
 	// (or "none") selects tasks whose release_id is NULL.
 	ReleaseID string
@@ -39,6 +40,7 @@ type TaskFilter struct {
 	AgentState   string
 	ActionNeeded bool
 	LiveWork     bool
+	ReviewWork   bool
 	Query        string
 	UpdatedAfter *time.Time
 	// CursorToken is the opaque keyset cursor used by the large-board task

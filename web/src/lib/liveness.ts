@@ -28,6 +28,9 @@ export function mergeAuthoritativeTask(local: Task | undefined, fetched: Task): 
   const localPulse = Date.parse(local.agent_work?.updated_at || '');
   const fetchedPulse = Date.parse(fetched.agent_work?.updated_at || '');
   if (Number.isFinite(localPulse) && (!Number.isFinite(fetchedPulse) || localPulse > fetchedPulse)) {
+    if (local.board_summary && !fetched.board_summary) {
+      return {...authoritative,agent_work:local.agent_work};
+    }
     return fetched.dependency_summary === undefined
       ? local
       : { ...local, dependency_summary: fetched.dependency_summary };

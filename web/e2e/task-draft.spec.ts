@@ -27,7 +27,7 @@ test('keeps Connect Codex usable during a background account refresh', async ({ 
   await expect(connect).toBeEnabled();
 
   const navigation = page.getByRole('navigation', { name: 'Primary navigation' });
-  await navigation.getByRole('button', { name: 'Issues', exact: true }).click();
+  await navigation.getByRole('button', { name: 'Intake', exact: true }).click();
   await navigation.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect.poll(() => accountReads).toBeGreaterThan(1);
   await expect(connect).toBeEnabled();

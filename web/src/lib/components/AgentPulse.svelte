@@ -53,7 +53,7 @@
   function actorFromTask(value: Task): string {
     const owner = value.claimed_by;
     if (!owner) return '';
-    return typeof owner === 'string' ? owner : owner.name || owner.id;
+    return typeof owner === 'string' ? value.claim_name || owner : owner.name || value.claim_name || owner.id;
   }
 
   function parseDate(value: string): number {

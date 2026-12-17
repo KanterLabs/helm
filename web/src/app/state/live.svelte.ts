@@ -5,6 +5,7 @@ import type { ToastItem } from '../types';
 class LiveState {
   events = $state.raw<ActivityEvent[]>([]);
   eventsCursor = $state.raw<number | undefined>();
+  stopStream?: () => void;
   pollTimer = $state.raw<number | undefined>();
   pulseTimer = $state.raw<number | undefined>();
   livenessRefreshTimer = $state.raw<number | undefined>();

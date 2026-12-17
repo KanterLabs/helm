@@ -60,9 +60,13 @@ test('shares capacity across filtered board actions and recovers by finishing a 
     return url.pathname === `/api/v1/projects/${project.id}/tasks` && url.searchParams.get('q') === queued.title;
   });
   await page.getByRole('textbox', { name: 'Search tasks' }).fill(queued.title);
+  // Keyboard users can reach the locally filtered result while the server
+  // is still applying the filter. The replacement page must keep focus.
+  await card.focus();
   expect((await filteredPage).ok()).toBeTruthy();
   await expect(page.locator('.board-loading, .board-loading-note')).toHaveCount(0);
   await expect(activeColumn.locator('.task-card')).toHaveCount(0);
+  await expect(card).toBeFocused();
   await expect(capacity).toContainText('5 of 5');
 
   await card.press('Alt+ArrowRight');

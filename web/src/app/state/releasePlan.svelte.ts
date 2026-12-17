@@ -5,6 +5,7 @@ import { workspace } from './workspace.svelte';
 
 class ReleasePlanState {
   releases = $state.raw<ReleaseModel[]>([]);
+  focusOptions = $state.raw<ReleaseModel[]>([]);
   releasesByProject = $state.raw<Record<string, ReleaseModel[]>>({});
   releasesLoading = $state.raw(false);
   releasesError = $state.raw('');
@@ -28,7 +29,7 @@ class ReleasePlanState {
 
   // Derived values
   activeProjectReleases: ReleaseModel[] = $derived(workspace.activeProject ? (releasePlan.releasesByProject[workspace.activeProject.id] || (workspace.activeProject.id === (releasePlan.releases[0]?.project_id || '') ? releasePlan.releases : [])) : []);
-  allReleaseOptions: ReleaseModel[] = $derived(Object.values(releasePlan.releasesByProject).flat().reduce<ReleaseModel[]>((result, release) => {
+  allReleaseOptions: ReleaseModel[] = $derived([...Object.values(releasePlan.releasesByProject).flat(), ...releasePlan.focusOptions].reduce<ReleaseModel[]>((result, release) => {
     if (!result.some((item) => item.id === release.id)) result.push(release);
     return result;
   }, []));

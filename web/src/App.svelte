@@ -47,6 +47,7 @@
   import ReleaseModals from './app/views/overlays/ReleaseModals.svelte';
   import TaskModal from './app/views/overlays/TaskModal.svelte';
   import IssuesView from './app/views/pages/IssuesView.svelte';
+  import IntakeView from './app/views/pages/IntakeView.svelte';
   import MyWorkView from './app/views/pages/MyWorkView.svelte';
   import ReleasesView from './app/views/pages/ReleasesView.svelte';
   import RoadmapView from './app/views/pages/RoadmapView.svelte';
@@ -120,6 +121,7 @@
     window.addEventListener('helm:offline-cleared', clearHandler);
     window.addEventListener('helm:auth-invalidated', clearHandler);
     const cleanup = () => {
+      live.stopStream?.();
       if (live.pollTimer) window.clearInterval(live.pollTimer);
       if (live.pulseTimer) window.clearInterval(live.pulseTimer);
       if (live.livenessRefreshTimer) window.clearInterval(live.livenessRefreshTimer);
@@ -199,7 +201,7 @@
 
       <MobileNav />
 
-      <main class="content" class:my-work-live={workspace.view === 'my-work' && myWork.myWorkView === 'live'} tabindex="-1" data-destructive-focus-target>
+      <main class="content" class:my-work-live={workspace.view === 'my-work' && myWork.panel==='tasks' && myWork.myWorkView === 'live'} tabindex="-1" data-destructive-focus-target>
         {#if workspace.view === 'board' || workspace.view === 'timeline'}
           <BoardView />
         {:else if workspace.view === 'releases'}
@@ -222,13 +224,17 @@
           {/if}
         {:else if workspace.view === 'search'}
           <SearchView />
+        {:else if workspace.view === 'intake'}
+          <IntakeView />
         {:else if workspace.view === 'issues'}
+          <IntakeView navigationOnly />
           <IssuesView />
         {:else if workspace.view === 'my-work'}
           <MyWorkView />
         {:else if workspace.view === 'roadmap'}
           <RoadmapView />
         {:else if workspace.view === 'tickets'}
+          <IntakeView navigationOnly />
           <TicketsWorkspace bind:this={workspace.ticketsWorkspace} bind:dirty={workspace.ticketsDirty} user={session.user} projects={workspace.projects} actorNames={Object.fromEntries(settings.agents.map((agent) => [agent.id, agent.name]))} onOpenTask={(task) => openWorkTask(task)} onChanged={() => { void loadSidebarCounts(); }} />
         {:else if workspace.view === 'admin'}
           {#if session.user?.admin}<AdminMetrics />{:else}<div class="empty-state"><div class="empty-icon">◎</div><h3>Administrator access required</h3><p>Ask a workspace administrator for access to metrics.</p></div>{/if}

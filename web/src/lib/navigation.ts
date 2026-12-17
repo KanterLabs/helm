@@ -6,26 +6,26 @@ export type ProjectNavView = 'board' | 'timeline' | 'releases' | 'roadmap' | 'au
 
 export const projectNavItems: ReadonlyArray<{ view: ProjectNavView; label: string; icon: NavIconName }> = [
   { view: 'board', label: 'Board', icon: 'board' },
-  { view: 'timeline', label: 'Timeline', icon: 'timeline' },
   { view: 'releases', label: 'Focus', icon: 'focus' },
   { view: 'roadmap', label: 'Progress', icon: 'progress' },
-  { view: 'audits', label: 'Audits', icon: 'audits' },
 ];
 
 /** Progress is the project-filtered roadmap, so it is active only with a project filter. */
 export function isProjectNavItemActive(item: ProjectNavView, view: string, roadmapProjectScoped: boolean): boolean {
   if (item === 'roadmap') return view === 'roadmap' && roadmapProjectScoped;
+  if (item === 'board' && view === 'timeline') return true;
   return item === view;
 }
 
 const viewLabels: Record<string, string> = {
   board: 'Board',
-  timeline: 'Timeline',
+  timeline: 'Activity',
   releases: 'Focus',
   audits: 'Audits',
   issues: 'Issues',
   tickets: 'Tickets',
-  'my-work': 'My work',
+  'my-work': 'Work',
+  intake: 'Intake',
   search: 'Search',
   settings: 'Settings',
   admin: 'Metrics'
@@ -33,7 +33,7 @@ const viewLabels: Record<string, string> = {
 
 /** The breadcrumb label for the current view. */
 export function navViewLabel(view: string, roadmapProjectScoped: boolean): string {
-  if (view === 'roadmap') return roadmapProjectScoped ? 'Progress' : 'Roadmap';
+  if (view === 'roadmap') return roadmapProjectScoped ? 'Project progress' : 'Progress';
   return viewLabels[view] || 'Workspace';
 }
 

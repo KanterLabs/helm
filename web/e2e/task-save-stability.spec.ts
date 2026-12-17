@@ -263,6 +263,7 @@ test.describe('task save stability', () => {
     const labelName = `label-race-${suffix.toLowerCase()}`;
     await drawer.getByLabel('Task title').fill(submittedATitle);
     await drawer.locator('textarea.description-input').fill(submittedADescription);
+    if (await drawer.locator('.drawer-organize').getAttribute('open') === null) await drawer.getByText('Focus and labels',{exact:true}).click();
     await drawer.getByLabel(/Labels/).fill(labelName);
 
     let releaseLabel!: () => void;

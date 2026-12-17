@@ -87,7 +87,7 @@ in the Focus description until the team chooses the next piece.
   record who will follow up and when. Pull new work once the existing work
   you can help with has moved on or has a genuine wait.
 - **Starting work.** Set the assignee and say what will count as done. The
-  assignee can find the card across projects in **My work → Assigned**.
+  assignee can find the card across projects in **Work → Mine**.
 - **Handing off.** Name who has the next action and what they need to do.
   If work is blocked, use **Block** and give a point to check back. For example,
   “Maya will run the Windows test on Thursday and attach the screenshot.”
@@ -98,7 +98,7 @@ in the Focus description until the team chooses the next piece.
 At the team's weekly planning check, review **In progress** and **Blocked**
 before pulling from **Ready**. Include unassigned cards on the project board.
 For each quiet card, agree who picks it up next, record when to revisit it,
-or close it with delivery evidence. **Roadmap** shows upcoming and overdue
+or close it with delivery evidence. **Progress** shows upcoming and overdue
 deadlines for cards that have a due date.
 
 <a id="features"></a>
@@ -115,8 +115,8 @@ See [PR links](docs/PULL_REQUEST_LINKS.md).
 ### 🗂️ Boards that stay out of the way
 Backlog, Ready, In progress, Blocked, and Done columns. Drag-and-drop or
 keyboard moves, fast task creation, and filters for state, kind, priority,
-severity, label, assignee, focus, and agent state. `Cmd/Ctrl+K` switches
-projects.
+severity, label, assignee, focus, and agent state. Switch between Board, List
+and Activity. Open `Cmd/Ctrl+K` to find a task, then `Cmd/Ctrl+Enter` for actions.
 
 </td>
 <td width="50%" valign="top">
@@ -139,10 +139,11 @@ reopen when a regression returns.
 </td>
 <td valign="top">
 
-### 🎯 Focus and roadmap
+### 🎯 Focus and progress
 Group the tasks that matter now into a Focus with an optional target date and
-readiness tracking. **My work**, **Live Work**, and **Roadmap** views show
-assignments, agent progress, deadlines, and recent activity across projects.
+readiness tracking. **Work** brings together assignments, agent updates,
+handoffs and a recap. **Progress** shows capacity, dependencies and deadlines
+across projects. **Intake** brings tickets and bugs into one triage queue.
 
 </td>
 </tr>
@@ -281,6 +282,7 @@ also works on headless servers. Credentials stay in per-user directories under
 
 | Topic | Doc |
 | --- | --- |
+| Work, Intake, Progress, templates and shortcuts | [Workspace guide](docs/WORKSPACE_JOURNEYS.md) |
 | Full API contract | [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) · [`openapi.yaml`](openapi.yaml) (served at `/openapi.json`) |
 | Focus, bug, live-work, and audit workflows | [`docs/AGENT_WORKFLOWS.md`](docs/AGENT_WORKFLOWS.md) |
 | Task screenshots and image evidence | [`docs/TASK_IMAGES.md`](docs/TASK_IMAGES.md) |

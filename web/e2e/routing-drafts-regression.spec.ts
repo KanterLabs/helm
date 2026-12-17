@@ -78,14 +78,14 @@ test.describe('routing and draft regressions', () => {
     await page.addInitScript((slug) => localStorage.setItem('helm.last-project', slug), project.slug);
     await page.goto('/');
     await expect(page.getByRole('heading', { name: project.name, exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Progress', exact: true }).click();
+    await page.locator('.project-views').getByRole('button', { name: 'Progress', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/p/${project.slug}/roadmap/?$`));
     await expect(page.getByRole('heading', { name: `${project.name} progress`, exact: true })).toBeVisible();
 
     await page.goBack();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('heading', { name: project.name, exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Progress', exact: true })).toBeVisible();
+    await expect(page.locator('.project-views').getByRole('button', { name: 'Progress', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: `${project.name} progress`, exact: true })).toHaveCount(0);
   });
 

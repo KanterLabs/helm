@@ -59,7 +59,8 @@ export async function reviewActiveTasks() {
   const activeColumns = Array.from(document.querySelectorAll<HTMLElement>('[data-active-column]'));
   const target = activeColumns
     .map((column) => column.querySelector<HTMLElement>('[data-task-trigger]'))
-    .find(Boolean) || activeColumns[0]?.querySelector<HTMLElement>('h2');
+    .find(Boolean) || activeColumns[0]?.querySelector<HTMLElement>('h2')
+    || activeColumns[0];
   target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   target?.focus({ preventScroll: true });
 }

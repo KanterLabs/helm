@@ -195,6 +195,10 @@ export interface TaskHierarchy {
 }
 
 export interface Task {
+  board_summary?: boolean;
+  assignee_name?: string;
+  claim_name?: string;
+  agent_name?: string;
   id: string;
   number: number;
   key: string;

@@ -34,6 +34,7 @@ export interface AdminMetrics {
 
 /** Scalar navigation counts; no task rows are returned by this endpoint. */
 export interface SidebarCounts {
+  needs_triage?: number;
   issues: number;
   my_work: number;
   view: 'live' | 'assigned';

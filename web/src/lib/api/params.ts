@@ -8,6 +8,7 @@ import type {
 } from '../types';
 
 export interface TaskListParams {
+  summary?: 'board';
   state?: string;
   column?: string;
   priority?: string;
@@ -53,7 +54,7 @@ export interface MyWorkParams {
   release?: ReleaseFilterValue;
   q?: string;
   updated_after?: string;
-  view?: WorkView;
+  view?: WorkView | 'review';
   agent_state?: AgentWorkStateFilter;
   action_needed?: boolean | string;
   dependency?: 'blocked' | 'ready';

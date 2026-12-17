@@ -23,7 +23,7 @@ test.describe('Sidebar and site navigation', () => {
     const projectRow = sidebar.getByRole('button', { name: project.name, exact: true });
     await expect(projectRow).toHaveAttribute('aria-expanded', 'true');
     const views = sidebar.getByRole('group', { name: `${project.name} views` });
-    for (const label of ['Board', 'Timeline', 'Focus', 'Progress', 'Audits']) {
+    for (const label of ['Board','Focus','Progress']) {
       await expect(views.getByRole('button', { name: label, exact: true })).toBeVisible();
     }
     await expect(views.getByRole('button', { name: 'Board', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -31,17 +31,18 @@ test.describe('Sidebar and site navigation', () => {
     const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' });
     await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText('Board');
 
-    await views.getByRole('button', { name: 'Timeline', exact: true }).click();
+    await expect(sidebar.getByRole('navigation',{name:'Operations'}).getByRole('button',{name:'Audits'})).toBeVisible();
+    await page.getByRole('group',{name:'Board layout'}).getByRole('button',{name:'Activity'}).click();
     await expect(page).toHaveURL(new RegExp(`/p/${project.slug}/timeline$`));
-    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText('Timeline');
+    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText('Activity');
 
     await views.getByRole('button', { name: 'Progress', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/p/${project.slug}/roadmap$`));
     await expect(views.getByRole('button', { name: 'Progress', exact: true })).toHaveAttribute('aria-current', 'page');
-    await expect(sidebar.getByRole('navigation', { name: 'Workspace views' }).getByRole('button', { name: 'Roadmap', exact: true })).not.toHaveAttribute('aria-current', 'page');
+    await expect(sidebar.getByRole('navigation', { name: 'Workspace views' }).getByRole('button', { name: 'Progress', exact: true })).not.toHaveAttribute('aria-current', 'page');
 
-    await sidebar.getByRole('navigation', { name: 'Workspace views' }).getByRole('button', { name: 'Issues', exact: true }).click();
-    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText('Issues');
+    await sidebar.getByRole('navigation', { name: 'Workspace views' }).getByRole('button', { name: 'Intake', exact: true }).click();
+    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText('Intake');
     await expect(views.getByRole('button', { name: 'Progress', exact: true })).not.toHaveAttribute('aria-current', 'page');
 
     await views.getByRole('button', { name: 'Board', exact: true }).click();
@@ -67,8 +68,8 @@ test.describe('Sidebar and site navigation', () => {
     await expect(sidebar).toHaveClass(/\brail\b/);
     expect(await page.evaluate(() => localStorage.getItem('helm.sidebar-collapsed'))).toBe('true');
 
-    await sidebar.getByRole('navigation', { name: 'Workspace views' }).getByRole('button', { name: 'Issues', exact: true }).hover();
-    await expect(page.getByRole('tooltip')).toHaveText('Issues');
+    await sidebar.getByRole('navigation', { name: 'Workspace views' }).getByRole('button', { name: 'Intake', exact: true }).hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Intake');
     await testInfo.attach('navigation-rail.png', { body: await page.screenshot(), contentType: 'image/png' });
 
     await page.reload();
@@ -118,7 +119,7 @@ test.describe('Sidebar and site navigation', () => {
 
     const tabs = page.locator('.mobile-nav');
     await expect(tabs.getByRole('button')).toHaveCount(5);
-    for (const label of ['My work', 'Issues', 'Board', 'Tickets', 'More']) {
+    for (const label of ['Work', 'Intake', 'Board', 'Progress', 'More']) {
       await expect(tabs.getByRole('button', { name: label, exact: true })).toBeVisible();
     }
     await expect(page.locator('nav.sidebar')).toBeHidden();
@@ -133,7 +134,8 @@ test.describe('Sidebar and site navigation', () => {
     expect(layout.documentWidth).toBeLessThanOrEqual(layout.width);
     await testInfo.attach('navigation-mobile-drawer.png', { body: await page.screenshot(), contentType: 'image/png' });
 
-    await drawer.getByRole('group', { name: `${project.name} views` }).getByRole('button', { name: 'Timeline', exact: true }).click();
+    await drawer.getByRole('group', { name: `${project.name} views` }).getByRole('button', { name: 'Board', exact: true }).click();
+    await page.getByRole('group',{name:'Board layout'}).getByRole('button',{name:'Activity'}).click();
     await expect(page).toHaveURL(new RegExp(`/p/${project.slug}/timeline$`));
     await expect(drawer).toBeHidden();
 

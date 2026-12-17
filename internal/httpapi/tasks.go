@@ -118,7 +118,12 @@ func (s *Server) tasks(w http.ResponseWriter, r *http.Request, identity auth.Ide
 			s.writeStoreError(w, err)
 			return
 		}
-		filter := store.TaskFilter{State: state, Column: columnFilter, Priority: priority, Label: label, Assignee: assignee, Kind: kind, Severity: severity, Reporter: reporter, Resolution: resolution, ReleaseID: releaseFilter, Dependency: dependency, AgentState: agentState, ActionNeeded: actionNeeded, Query: query, Cursor: offset, CursorToken: cursorToken, Sort: sortName, Descending: descending, Limit: limit, UpdatedAfter: updatedAfter}
+		summary, err := parseOptionalEnum(r, "summary", map[string]struct{}{"board": {}})
+		if err != nil {
+			s.writeError(w, 400, "invalid_request", err.Error(), nil)
+			return
+		}
+		filter := store.TaskFilter{BoardSummary: summary == "board", State: state, Column: columnFilter, Priority: priority, Label: label, Assignee: assignee, Kind: kind, Severity: severity, Reporter: reporter, Resolution: resolution, ReleaseID: releaseFilter, Dependency: dependency, AgentState: agentState, ActionNeeded: actionNeeded, Query: query, Cursor: offset, CursorToken: cursorToken, Sort: sortName, Descending: descending, Limit: limit, UpdatedAfter: updatedAfter}
 		if err := parseTaskActivityFilter(r, &filter); err != nil {
 			s.writeError(w, http.StatusBadRequest, "invalid_request", err.Error(), nil)
 			return

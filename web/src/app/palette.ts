@@ -1,6 +1,9 @@
 // The command palette.
 import { tick } from 'svelte';
-import { api, listAllIssues } from '../lib/api';
+import { board } from './state/board.svelte';
+import { session } from './state/session.svelte';
+import { clearFilters } from './board/pages';
+import { api } from '../lib/api';
 import { nextCommandIndex } from '../lib/commandPalette';
 import type { CommandChoice } from '../lib/commandPalette';
 import { projectInitials } from '../lib/state';
@@ -17,7 +20,23 @@ import { palette } from './state/palette.svelte';
 import { openTaskModalFromCommand } from './taskModal';
 import { toggleTheme } from './theme';
 
+let searchTimer: number | undefined;
+let searchRequest: AbortController | undefined;
+let actionRequest = 0;
+
+function stopSearch() {
+  window.clearTimeout(searchTimer);
+  searchRequest?.abort();
+  palette.commandSearchRequest++;
+  palette.commandSearchLoading = false;
+}
+
 export function openCommandPalette() {
+  // A filtered board can reload while a user navigates the menu. Pin local
+  // options for this opening. The actions panel fetches a fresh version.
+  palette.boardChoices = board.tasks.slice();
+  palette.commandActionTask = undefined;
+  palette.actionColumns = [];
   rememberDialogFocus('[data-command-trigger]');
   palette.commandOpen = true;
   nav.projectSwitcherOpen = false;
@@ -40,9 +59,9 @@ export async function loadCommandIssues() {
   palette.commandIssuesLoading = true;
   palette.commandIssuesError = '';
   try {
-    const result = await listAllIssues({ limit: 200 });
+    const result = await api.listIssues({ limit: 20 });
     if (requestId !== palette.commandIssuesRequest) return;
-    issues.issueTasks = result.data;
+    palette.recentIssues = result.data;
   } catch (error) {
     if (requestId === palette.commandIssuesRequest) {
       palette.commandIssuesError = friendlyError(error, 'Issue results could not be loaded.');
@@ -53,10 +72,12 @@ export async function loadCommandIssues() {
 }
 
 export async function searchCommand(query: string) {
+  stopSearch();
   const requestId = ++palette.commandSearchRequest;
+  searchRequest = new AbortController();
   palette.commandSearchLoading = true;
   try {
-    const result = await api.search({ q: query.trim() || undefined, limit: 50 });
+    const result = await api.search({ q: query.trim() || undefined, limit: 30 }, searchRequest.signal);
     if (requestId !== palette.commandSearchRequest || !palette.commandOpen) return;
     palette.commandSearchTasks = result.data || [];
     palette.commandSearchProjects = result.projects || [];
@@ -69,8 +90,43 @@ export async function searchCommand(query: string) {
   }
 }
 
-export function commandInputChanged() {
-  void searchCommand(palette.commandQuery);
+export function commandInputChanged(query: string) {
+  stopSearch();
+  palette.commandSearchTasks = [];
+  palette.commandSearchProjects = [];
+  palette.commandSearchViews = [];
+  palette.commandSearchLoading = true;
+  searchTimer = window.setTimeout(() => void searchCommand(query), 180);
+}
+
+export async function openCommandActions() {
+  const choice = palette.commandChoices[palette.commandIndex];
+  const task = palette.commandActionTask || (choice && 'task' in choice ? choice.task : undefined);
+  if (!task) return;
+  const request = ++actionRequest;
+  const generation = session.sessionGeneration;
+  stopSearch();
+  palette.commandSearchLoading = true;
+  try {
+    const [current, context] = await Promise.all([api.getTask(task.id), api.workContext(task.project_id)]);
+    if (request !== actionRequest || !palette.commandOpen || generation !== session.sessionGeneration) return;
+    if (current.project_id !== task.project_id) throw new Error('Task moved. Search again to open it.');
+    palette.actionColumns = context.columns;
+    palette.commandActionTask = current;
+    await tick();
+    document.querySelector<HTMLButtonElement>('.command-task .command-back')?.focus();
+  } catch (error) {
+    if (request === actionRequest)
+      palette.commandIssuesError = friendlyError(error, 'Could not load task actions.');
+  } finally {
+    if (request === actionRequest) palette.commandSearchLoading = false;
+  }
+}
+
+export function backToCommands() {
+  actionRequest++;
+  palette.commandActionTask = undefined;
+  void tick().then(() => palette.commandInput?.focus());
 }
 
 export function closeCommandPalette() {
@@ -84,20 +140,32 @@ export function closeCommandPaletteWithoutFocus() {
 export function closeCommandPaletteWithFocus(restoreFocus: boolean) {
   if (!palette.commandOpen) return;
   palette.commandOpen = false;
+  palette.boardChoices = [];
+  stopSearch();
+  actionRequest++;
+  palette.commandIssuesRequest++;
+  palette.commandIssuesLoading = false;
+  palette.commandActionTask = undefined;
+  palette.actionColumns = [];
   if (restoreFocus) restoreDialogFocus();
 }
 
 export function commandKeydown(event: KeyboardEvent) {
   if (event.key === 'Tab') {
     const source = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-    const menu = source?.closest<HTMLElement>('.command-menu') || document.querySelector<HTMLElement>('.command-menu');
+    const menu =
+      source?.closest<HTMLElement>('.command-menu') || document.querySelector<HTMLElement>('.command-menu');
     const focusable = menu ? focusableElements(menu) : [];
     if (!focusable.length) return;
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const index = active ? focusable.indexOf(active) : -1;
     const nextIndex = event.shiftKey
-      ? index <= 0 ? focusable.length - 1 : index - 1
-      : index < 0 || index === focusable.length - 1 ? 0 : index + 1;
+      ? index <= 0
+        ? focusable.length - 1
+        : index - 1
+      : index < 0 || index === focusable.length - 1
+        ? 0
+        : index + 1;
     // Result buttons remain tabindex=-1 for the aria-activedescendant
     // combobox pattern, so the command menu owns both Tab directions.
     event.preventDefault();
@@ -118,7 +186,8 @@ export function commandKeydown(event: KeyboardEvent) {
   } else if (event.key === 'Enter') {
     event.preventDefault();
     const choice = palette.commandChoices[palette.commandIndex];
-    if (choice) void selectCommand(choice);
+    if (choice && (event.metaKey || event.ctrlKey) && 'task' in choice) void openCommandActions();
+    else if (choice) void selectCommand(choice);
   }
 }
 
@@ -134,6 +203,7 @@ export function commandOptionKeydown(event: KeyboardEvent, choice: CommandChoice
 }
 
 export function commandChoiceIcon(choice: CommandChoice): string {
+  if (choice.kind === 'filter') return '≡';
   if (choice.kind === 'project') return projectInitials(choice.project);
   if (choice.kind === 'saved-view') return '☆';
   if (choice.kind === 'issue') return '⚠';
@@ -141,10 +211,24 @@ export function commandChoiceIcon(choice: CommandChoice): string {
   if (choice.kind === 'action') {
     return choice.action === 'new-task' ? '+' : choice.action === 'report-bug' ? '⚠' : '◐';
   }
-  return choice.view === 'search' ? '⌕' : choice.view === 'issues' ? '⚠' : choice.view === 'my-work' ? '◌' : choice.view === 'roadmap' ? '◒' : '⚙';
+  return choice.view === 'search'
+    ? '⌕'
+    : choice.view === 'issues'
+      ? '⚠'
+      : choice.view === 'my-work'
+        ? '◌'
+        : choice.view === 'roadmap'
+          ? '◒'
+          : '⚙';
 }
 
 export async function selectCommand(choice: CommandChoice) {
+  if (choice.kind === 'filter') {
+    if (choice.filter === 'all') clearFilters();
+    else board.boardWorkFilter = choice.filter;
+    await setView('board');
+    return;
+  }
   if (choice.kind === 'action') {
     const returnFocus = dialogs.dialogReturnFocus;
     if (choice.action === 'toggle-theme') {
@@ -167,7 +251,7 @@ export async function selectCommand(choice: CommandChoice) {
     const returnFocus = dialogs.dialogReturnFocus;
     closeCommandPaletteWithoutFocus();
     await tick();
-    if (!await setView('issues')) return;
+    if (!(await setView('issues'))) return;
     await openWorkTask(issues.issueTasks.find((task) => task.id === choice.task.id) || choice.task, returnFocus);
   } else if (choice.kind === 'saved-view') {
     closeCommandPaletteWithoutFocus();

@@ -104,6 +104,8 @@ export function boardFiltersActive(): boolean {
 export function boardTaskParams(columnId: string, cursor = ''): TaskListParams {
   const params: TaskListParams & { release?: string } = {
     column: columnId,
+    // Text search also checks descriptions outside the card preview.
+    summary: board.filters.query.trim() ? undefined : 'board',
     sort: board.boardSort,
     order: board.boardOrder,
     limit: boardPageSize

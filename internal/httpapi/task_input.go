@@ -19,6 +19,10 @@ func decodeTaskInput(r *http.Request, creating bool) (store.TaskInput, error) {
 	payload = fields
 	for name := range payload {
 		switch name {
+		case "initial_checklist":
+			if !creating {
+				return store.TaskInput{}, taskInputError("initial_checklist is only available on create")
+			}
 		case "title", "description", "priority", "kind", "bug", "column_id", "column", "position", "assignee", "assignee_id", "due_at", "labels", "label_ids", "parent", "parent_id", "parent_task_id", "release_id":
 		default:
 			return store.TaskInput{}, taskInputError("unknown task field: " + name)
@@ -47,6 +51,11 @@ func decodeTaskInput(r *http.Request, creating bool) (store.TaskInput, error) {
 	}
 
 	var input store.TaskInput
+	if raw, ok := payload["initial_checklist"]; ok {
+		if isJSONNull(raw) || json.Unmarshal(raw, &input.InitialChecklist) != nil {
+			return store.TaskInput{}, taskInputError("initial_checklist must be an array of strings")
+		}
+	}
 	if raw, ok := preferredTaskField(payload, "title"); ok {
 		value, err := parseTaskString(raw, "title", false)
 		if err != nil {

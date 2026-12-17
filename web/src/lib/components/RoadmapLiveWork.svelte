@@ -45,7 +45,7 @@
 
   function agentDisplay(task: Task): string {
     const actor = agentWorkForTask(task)?.actor_id || '';
-    return actors[actor]?.name || actor || 'Unknown agent';
+    return task.agent_name || actors[actor]?.name || actor || 'Unknown agent';
   }
 
   function progressLabel(task: Task): string {
@@ -93,7 +93,7 @@
   <div class="roadmap-live-counts" role="list" aria-label="Live agent work counts">
     <article role="listitem" class="roadmap-live-count working">
       <span class="roadmap-live-count-dot" aria-hidden="true"></span>
-      <span><strong>{counts.working}</strong><small>Working</small></span>
+      <span><strong>{counts.working}</strong><small>Working · fresh</small></span>
     </article>
     <article role="listitem" class="roadmap-live-count needs-you">
       <span class="roadmap-live-count-dot" aria-hidden="true"></span>
@@ -129,8 +129,8 @@
             <span class="roadmap-live-summary">{sortSummary(task)}</span>
             <span class="roadmap-live-actors">
               <span><b>Agent</b> {agentDisplay(task)}</span>
-              {#if task.assignee}<span><b>Assignee</b> {actorDisplay(task.assignee)}</span>{/if}
-              {#if task.claimed_by}<span><b>Claimant</b> {actorDisplay(task.claimed_by)}</span>{/if}
+              {#if task.assignee}<span><b>Assignee</b> {task.assignee_name || actorDisplay(task.assignee)}</span>{/if}
+              {#if task.claimed_by}<span><b>Claimant</b> {task.claim_name || actorDisplay(task.claimed_by)}</span>{/if}
             </span>
           </span>
           <span class="roadmap-live-row-status">

@@ -176,6 +176,9 @@ func (s *Store) UpdateTaskWithClaimOverride(ctx context.Context, id string, inpu
 	}
 	updated := now()
 	err = s.withImmediateTx(ctx, func(tx dependencySQL) error {
+		if err := checkAssignment(ctx, tx, assignee, current.Assignee); err != nil {
+			return err
+		}
 		if err := checkAgentAdmissionSessionTx(ctx, tx, id, actorID, session); err != nil {
 			return err
 		}

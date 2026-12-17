@@ -45,7 +45,7 @@ test.describe('task drawer safeguards', () => {
     const myWorkDraft = `My Work draft ${suffix}`;
     await drawer.getByLabel('Task title').fill(myWorkDraft);
     const sourceURL = page.url();
-    const myWorkNavigation = page.locator('nav.sidebar').getByRole('button', { name: 'My work', exact: true });
+    const myWorkNavigation = page.locator('nav.sidebar').getByRole('button', { name: 'Work', exact: true });
     const dismissMyWorkDialog = page.waitForEvent('dialog').then((dialog) => dialog.dismiss());
     await myWorkNavigation.dispatchEvent('click');
     await dismissMyWorkDialog;
@@ -62,8 +62,8 @@ test.describe('task drawer safeguards', () => {
     await expect(drawer).toBeHidden();
     const sourceAfterDiscard = await json<Task>(await request.get(`/api/v1/tasks/${source.id}`), 'read source after discarded navigation');
     expect(sourceAfterDiscard.title).toBe(source.title);
-    const workSource = page.getByRole('group', { name: 'My work source' });
-    const assignedToggle = workSource.getByRole('button', { name: 'Assigned', exact: true });
+    const workSource = page.getByRole('group', { name: 'Work views' });
+    const assignedToggle = workSource.getByRole('button', { name: 'Mine', exact: true });
     await assignedToggle.dispatchEvent('click');
     const workRow = page.locator('.work-list .work-row').filter({ hasText: work.title });
     await expect(workRow).toBeVisible();
@@ -74,7 +74,8 @@ test.describe('task drawer safeguards', () => {
     // Keep the loaded issue collection while returning to the board so the
     // command palette can resolve the issue choice without a second fetch.
     await drawer.getByRole('button', { name: 'Close task details', exact: true }).click();
-    await page.locator('nav.sidebar').getByRole('button', { name: 'Issues', exact: true }).dispatchEvent('click');
+    await page.locator('nav.sidebar').getByRole('button', { name: 'Intake', exact: true }).dispatchEvent('click');
+    await page.getByRole('navigation',{name:'Intake views'}).getByRole('button',{name:'Issues'}).click();
     await expect(page).toHaveURL(/\/issues\/?$/);
     await expect(page.getByRole('button', { name: new RegExp(escapeRegExp(issue.title)) })).toBeVisible();
     await page.locator('nav.sidebar').getByRole('button', { name: 'Go to current project', exact: true }).dispatchEvent('click');

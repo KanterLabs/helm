@@ -47,6 +47,7 @@ export function createTasksApi(getApi: () => TaskDelegates) {
           updated_after: params.updated_after,
           sort: params.sort,
           order: params.order,
+          summary: params.summary,
           cursor: params.cursor,
           limit: params.limit ?? 200
         })
@@ -80,6 +81,7 @@ export function createTasksApi(getApi: () => TaskDelegates) {
       input: {
         title: string;
         description?: string;
+        initial_checklist?: string[];
         priority?: Task['priority'];
         kind?: Task['kind'];
         bug?: BugInput;
@@ -270,9 +272,10 @@ export function createTasksApi(getApi: () => TaskDelegates) {
         idempotencyKey: key()
       }),
 
-    completeTask: (task: string, version: number) =>
+    completeTask: (task: string, version: number, comment?:string) =>
       request<Task>(`/tasks/${encodeURIComponent(task)}/complete`, {
         method: 'POST',
+        ...(comment ? {body:{comment}} : {}),
         ifMatch: version,
         idempotencyKey: key()
       }),

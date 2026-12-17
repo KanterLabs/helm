@@ -166,7 +166,13 @@ test('all six movement commands persist and rejected moves restore focus', async
   evidence.push({ rejectedMove: { before, afterFailure } });
   await screenshot(page, info, 'rejected-move-focus.png');
 
-  const concurrent = await json<Task>(await request.patch(`/api/v1/tasks/${before.id}`, { headers: headers(before.version), data: { priority: 'high' } }));
+  // Commit a competing edit after the browser has fixed its If-Match
+  // value. Otherwise the live subscription can pick it up before the click.
+  let concurrent!: Task;
+  await page.route(`**/api/v1/tasks/${before.id}/reorder`, async route => {
+    concurrent = await json<Task>(await request.patch(`/api/v1/tasks/${before.id}`, { headers: headers(before.version), data: { priority: 'high' } }));
+    await route.continue();
+  }, { times: 1 });
   await openMenu(page, state.moving);
   await menu(page, state.moving).locator('[data-card-action="previous"]').click();
   await expect(page.getByText(/changed elsewhere.*refreshed/).first()).toBeVisible();
