@@ -1,6 +1,8 @@
 # Helm overhaul plan
 
-Status: Implementation and isolated qualification in progress. Hosted rollout remains gated.
+Status: Locally qualified at `03c6d29`, hosted rollout pending
+
+The 18-stage release rehearsal covered migrations 045 through 048, recovery with the new writers disabled and the opt-in provider on synthetic data. The [operations guide](OVERHAUL_OPERATIONS.md) covers activation and rollback. Hosted beta, production, off-host recovery verification and the adoption checks remain open.
 
 **Proposed 18 December 2026 · Design and delivery plan · Main at `e36fc3b`**
 

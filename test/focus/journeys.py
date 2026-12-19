@@ -57,7 +57,8 @@ def _progress_journey(api, cli, db_path, project):
     scope = cli('focus', 'create', '--project', project['id'], '--name', 'Synthetic pulse evidence')['focus']
     task = api('POST', '/projects/' + project['id'] + '/tasks',
                {'title': 'Synthetic pulse evidence task', 'release_id': scope['id']}, expected=201)
-    cli('resume', '--task', task['key'], '--operation-id', _operation())
+    cli('resume', '--task', task['key'], '--operation-id', _operation(),
+        '--next-action', 'Capture the initial checkpoint', '--finish-condition', 'Activity change verified')
     progress = ('progress', '--task', task['key'], '--state', 'working', '--phase', 'Build',
                 '--completed', '1', '--total', '3', '--next', 'Verify synthetic results',
                 '--message', 'Synthetic progress with unchanged structural evidence')
@@ -121,10 +122,15 @@ def _progress_journey(api, cli, db_path, project):
 
     # Preserve the legacy command's meaning: release the agent claim rather
     # than completing or deleting its product Focus.
+    cli('focus', 'unassign', '--project', project['id'], '--focus', scope['id'], '--task', task['key'])
     cli('release', '--task', task['key'], '--operation-id', _operation())
     released = api('GET', '/tasks/' + task['id'])
-    assert not released.get('claimed_by'), released
-    cli('focus', 'unassign', '--project', project['id'], '--focus', scope['id'], '--task', task['key'])
+    assert not released.get('claimed_by') and not released.get('release_id')
+    stale = cli('focus', 'assign', '--project', project['id'], '--focus', scope['id'], '--task', task['key'], ok=False)
+    assert stale['failed']['error']['code'] == 'forbidden'
+    assert not api('GET', '/tasks/' + task['id']).get('release_id')
+    receipts.append({'name': 'released_session_cannot_change_focus', 'claim_released': True,
+                     'reassignment': stale['failed']['error']['code']})
     cli('focus', 'delete', '--project', project['id'], '--focus', scope['id'])
     return receipts
 
@@ -206,7 +212,10 @@ def _mutation_journey(api, cli, project, tasks, backlog):
     frozen_assign = cli('focus', 'assign', '--project', project['id'], '--focus', original_id,
                         '--task', tasks[0]['key'], ok=False)
     assert frozen_assign['failed']['error']['code'] == 'release_frozen', frozen_assign
-    assert api('GET', '/tasks/' + tasks[0]['id']) == existing_before
+    existing_after = api('GET', '/tasks/' + tasks[0]['id'])
+    for snapshot in (existing_before, existing_after):
+        _instant(snapshot['work_status'].pop('server_time'))
+    assert existing_after == existing_before
     invalid_reason = cli('focus', 'reopen', '--project', project['id'], '--focus', original_id,
                          '--reason', ' ', ok=False)
     _error(invalid_reason, {'client_error'})

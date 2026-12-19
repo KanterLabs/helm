@@ -135,3 +135,9 @@ state; no lane, live database, registry or deployment is contacted.
 35. **An unrelated event looks like a fast handoff.** Only a work.requested
     event for this task counts. Use distinct titles for the stream and polling
     submissions in case the preceding admissions exhausted the Ready queue.
+36. **A database probe counts background work or leaks query content.**
+    The query companion uses throwaway builds with request-scoped counters.
+    Require a nonzero count per successful tagged request, one sample per
+    request, the same review IDs on both builds and larger pages with no
+    proportional increase in database calls. Store only counts and digests.
+    Fail if the overlay anchors or database driver entry points change.

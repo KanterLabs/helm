@@ -42,6 +42,18 @@ The benchmark uses three copies of the same populated fixture. A second instance
 
 After a warm-up, three runs alternate requests between servers. Inspect the median of the per-run p95 values for the board, `/my-work?view=review`, unread inbox, comments, eligibility and admission. Repeat with and without the event stream. Investigate differences above 20%. Two main instances more than 20% apart leave that measurement inconclusive. The report includes HTTP sample counts and stream reads. SQL statement counts are unavailable from the external client. Writer request time includes authorization, storage and response construction. The readiness lock probe alone cannot measure each write.
 
+### Counting database calls
+
+Use the [query probe](../test/e2e/overhaul-query-counts.py) separately from the timed run. It takes two local Git revisions and builds them with temporary Go overlays. Set the candidate revision to the one used for the packaged image.
+
+```bash
+python3 -B test/e2e/overhaul-query-counts.py \
+  --baseline e36fc3b --candidate 03c6d29 \
+  --output .artifacts/overhaul/query-counts.json
+```
+
+The probe counts calls to Go's `database/sql` query and execution methods that carry the tagged HTTP request context. It checks one row against larger pages, compares the actual review IDs and samples writes and admission. It excludes transaction control, driver internals and background work. Only counts, revisions and digests leave scratch. The production executable contains no probe. Use its own timings for the latency gate.
+
 ## Operator precautions
 
 1. Take the backup while the lane is running with `deploy/coolify/backup.py`. Check the `verified.json` completion record. An early stopped-fixture trial timed out during the snapshot step. Treat a timeout as a failed backup. Preserve the source, identify the snapshot process by its mount and investigate before retrying.
