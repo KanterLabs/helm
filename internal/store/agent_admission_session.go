@@ -28,11 +28,11 @@ func (s *Store) CurrentAgentAdmission(ctx context.Context, projectID, actorID, t
 	if _, err := validateAgentWorkOperationID(sessionID); err != nil || strings.TrimSpace(sessionID) != sessionID {
 		return AgentAdmission{}, invalid("session_id must contain 1 to 128 safe identifier characters", nil)
 	}
-	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, release, err := s.readSnapshot(ctx)
 	if err != nil {
 		return AgentAdmission{}, err
 	}
-	defer tx.Rollback()
+	defer release()
 	canRead, err := authorizeAgentAdmission(ctx, tx, projectID, actorID, tokenID)
 	if err != nil {
 		return AgentAdmission{}, err
@@ -100,13 +100,13 @@ func checkAgentAdmissionSessionTx(ctx context.Context, q dependencySQL, taskID, 
 		if len(session) == 0 || (session[0].SessionID == "" && session[0].Fence == "") {
 			return nil
 		}
-		return forbidden("this session no longer owns the task admission")
+		return ErrAdmissionLost
 	}
 	if err != nil {
 		return err
 	}
 	if !live {
-		return forbidden("this session no longer owns the task admission")
+		return ErrAdmissionLost
 	}
 	if len(session) == 0 || session[0].TokenID != tokenID || session[0].SessionID != sessionID || session[0].Fence != fence {
 		return forbidden("the matching agent admission session is required")
@@ -126,6 +126,9 @@ func redactAgentAdmissionError(err error) error {
 	if errors.As(err, &typed) {
 		if details, ok := typed.Details.(map[string]any); ok {
 			delete(details, "task_keys")
+			delete(details, "recommendation")
+			delete(details, "priority")
+			delete(details, "reason")
 		}
 	}
 	return err
@@ -137,4 +140,20 @@ func detachAgentAdmissionForLegacyClaimTx(ctx context.Context, q dependencySQL, 
 	_, err := q.ExecContext(ctx, `UPDATE task_agent_admissions SET token_id='', session_id='', fence=''
 		WHERE task_id=? AND ended_at IS NOT NULL`, taskID)
 	return err
+}
+
+// VerifyTaskWrite checks an optional execution binding for nested actions
+// (comments, evidence, hierarchy, dependencies and checklists included).
+// Callers hold the same writer transaction through the subsequent mutation.
+func (s *Store) VerifyTaskWrite(ctx context.Context, reference, actor string, session []AgentAdmissionSession) (string, error) {
+	task, err := s.taskLocation(ctx, reference, true)
+	if err != nil {
+		return "", err
+	}
+	if len(session) > 0 {
+		if err = checkAgentAdmissionSessionTx(ctx, s.sql(), task.ID, actor, session); err != nil {
+			return "", err
+		}
+	}
+	return task.ProjectID, nil
 }

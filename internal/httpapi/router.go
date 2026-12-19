@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/KanterLabs/helm/internal/store"
 	"net/http"
 	"strconv"
 	"strings"
@@ -34,6 +35,11 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		response := map[string]any{"name": "helm", "version": "v1", "agent_work_admission": true}
+		response["agent_workflow_v2"] = store.AgentWorkflowEnabled(r.Context())
+		response["agent_workflow_supported"] = true
+		response["atomic_task_creation"] = true
+		response["agent_priority_v2"] = store.AgentPriorityEnabled(r.Context())
+		response["configurable_capacity"] = store.ConfigurableCapacityEnabled(r.Context())
 		if s.Cfg.ReleaseSHA != "" {
 			response["revision"] = s.Cfg.ReleaseSHA
 		}
@@ -107,6 +113,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeWorkspace(w, r, identity, parts) {
 		return
 	}
+	r = r.WithContext(store.WithWorkViewer(r.Context(), identity.Actor.ID, !identity.IsToken && identity.Actor.Kind == "human", identity.IsAdmin()))
 	s.dispatchAuthed(w, r, identity, parts)
 }
 

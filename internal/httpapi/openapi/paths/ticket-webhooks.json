@@ -124,6 +124,11 @@
       ],
       "delete": {
         "operationId": "disableTicketWebhook",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "summary": "Disable a ticket webhook",
         "description": "Human administrators only. The URL stops working immediately; tickets it created are kept.",
         "tags": [

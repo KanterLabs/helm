@@ -9,6 +9,13 @@ import (
 	"time"
 )
 
+// Preserve the existing forbidden responses while exposing the reason to
+// private metrics without parsing human-readable messages.
+var (
+	ErrClaimLost     = forbidden("an active claim owned by this actor is required")
+	ErrAdmissionLost = forbidden("this session no longer owns the task admission")
+)
+
 // activeClaimByOtherTx reads the current row after a guarded mutation did not
 // match. The mutation's SQL predicate is the authorization boundary; this
 // follow-up only gives callers a useful error distinction from a stale version.
@@ -206,7 +213,7 @@ func (s *Store) renewTask(ctx context.Context, id, actorID string, duration time
 					return claimErr
 				}
 				if version == expected && !active {
-					return forbidden("an active claim owned by this actor is required")
+					return ErrClaimLost
 				}
 			}
 			return conflict("claim cannot be renewed", map[string]any{"current": current})
@@ -260,7 +267,7 @@ func (s *Store) releaseTask(ctx context.Context, id, actorID string, expected in
 					return claimErr
 				}
 				if version == expected && !active {
-					return forbidden("an active claim owned by this actor is required")
+					return ErrClaimLost
 				}
 			}
 			return conflict("claim cannot be released", map[string]any{"current": current})

@@ -47,6 +47,14 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	}
 	path += fmt.Sprintf("_pragma=busy_timeout(5000)&_pragma=page_size(%d)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=journal_size_limit(%d)&_pragma=wal_autocheckpoint(%d)", sqliteTargetPageSize, sqliteMaxWALBytes, sqliteWALAutocheckpointPages)
 
+	// max_page_count belongs to a physical SQLite connection. Probe the
+	// retained database's page size once, then install the limit in the DSN
+	// for every pooled handle, including connections opened after a failure.
+	maxPages, err := sqlitePageBudget(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	path += fmt.Sprintf("&_pragma=max_page_count(%d)", maxPages)
 	database, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
@@ -77,10 +85,6 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 			return nil, fmt.Errorf("sqlite %s: %w", pragma, err)
 		}
 	}
-	if err := applySQLitePageCap(ctx, database); err != nil {
-		database.Close()
-		return nil, err
-	}
 	if err := Migrate(ctx, database); err != nil {
 		database.Close()
 		return nil, err
@@ -88,27 +92,22 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	return database, nil
 }
 
-func applySQLitePageCap(ctx context.Context, database *sql.DB) error {
+func sqlitePageBudget(ctx context.Context, dsn string) (int64, error) {
+	probe, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return 0, fmt.Errorf("open sqlite page probe: %w", err)
+	}
+	defer probe.Close()
 	var pageSize int64
-	if err := database.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize); err != nil {
-		return fmt.Errorf("sqlite page size: %w", err)
+	if err = probe.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize); err != nil {
+		return 0, fmt.Errorf("sqlite page size: %w", err)
 	}
 	if pageSize <= 0 {
-		return fmt.Errorf("sqlite page size is invalid: %d", pageSize)
+		return 0, fmt.Errorf("sqlite page size is invalid: %d", pageSize)
 	}
-	maxPages := sqliteMaxDatabaseBytes / pageSize
-	if maxPages < 1 {
-		maxPages = 1
-	}
-	// Assignment is intentionally a query: SQLite returns the effective value
-	// and keeps an already-larger database readable when an operator upgrades
-	// an old installation. SQLite cannot lower a cap below the current page
-	// count; an operator must compact such a database separately.
-	var effective int64
-	if err := database.QueryRowContext(ctx, fmt.Sprintf("PRAGMA max_page_count = %d", maxPages)).Scan(&effective); err != nil {
-		return fmt.Errorf("sqlite max page count: %w", err)
-	}
-	return nil
+	// Existing files above the target remain readable. SQLite cannot set the
+	// cap below their current page count. Readiness reports the effective cap.
+	return max(1, sqliteMaxDatabaseBytes/pageSize), nil
 }
 
 func ensureParent(path string) error {

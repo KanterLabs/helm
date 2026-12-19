@@ -92,7 +92,7 @@ func (s *Store) beginTaskActivityListing(ctx context.Context, projectID string, 
 	const target = `SELECT COALESCE(MAX(cursor), 0) FROM events WHERE project_id=?`
 	s.observe(target, []any{projectID})
 	var high int64
-	if err := s.DB.QueryRowContext(ctx, target, projectID).Scan(&high); err != nil {
+	if err := s.sql().QueryRowContext(ctx, target, projectID).Scan(&high); err != nil {
 		return nil, err
 	}
 	s.observe("task_activity_signal_wait", nil)
@@ -162,7 +162,7 @@ func (s *Store) taskActivityListingMetadata(ctx context.Context, l *taskActivity
 		const unseeded = `SELECT EXISTS (SELECT 1 FROM tasks t WHERE t.project_id=? AND t.deleted_at IS NULL AND ` + taskActivitySignalMissingRow + `)`
 		s.observe(unseeded, nil)
 		var missing bool
-		if err := s.DB.QueryRowContext(ctx, unseeded, projectID, TaskActivityClassificationVersion).Scan(&missing); err != nil {
+		if err := s.sql().QueryRowContext(ctx, unseeded, projectID, TaskActivityClassificationVersion).Scan(&missing); err != nil {
 			return nil, err
 		}
 		coverage.Complete = !missing

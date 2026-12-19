@@ -1,0 +1,85 @@
+{
+  "revision": "e36fc3b51a11d7ef6519251cefe3c20e6de5d68c",
+  "fixture": "Disposable server, synthetic data only",
+  "binary_sha256": "fdd1107f38486e8ddf392600324dac112d436153fefcf2b5e26aa397c7cbfa53",
+  "checks": {
+    "Handoff": {
+      "appears_in_review": true,
+      "reported_state": "handoff",
+      "held_by_original_agent": true,
+      "hours_remaining": 168.0,
+      "second_session_http": 409,
+      "second_session_error": "agent_session_in_use"
+    },
+    "Watched task": {
+      "unread_before": 0,
+      "new_unread_on_waiting": 0,
+      "new_unread_on_handoff": 0,
+      "new_unread_on_block": 1
+    },
+    "Admin API control": {
+      "agent_still_claimed": true,
+      "admin_completion_http": 200,
+      "completed": true
+    },
+    "Urgent agent start": {
+      "active_tasks": 0,
+      "limit": 5,
+      "ready_tasks": 1,
+      "ready_priority": "low",
+      "status": 409,
+      "error": "eligible_task_exists",
+      "backlog_then_resume_claimed": true
+    },
+    "Expired claims": {
+      "simulated_expired_claims": 5,
+      "active_tasks": 5,
+      "status": 409,
+      "error": "project_capacity_reached",
+      "existing_work_suggested": true
+    },
+    "Same-key task creation retry": {
+      "normal_retry_same_id": true,
+      "injected_failure": "Reject only the idempotency receipt insert for the first request in the disposable database",
+      "initial_http": 500,
+      "tasks_after_first": 1,
+      "identical_retry_http": 201,
+      "tasks_after_retry": 2
+    },
+    "CLI with no URL configured": {
+      "destination": "implicit hosted origin",
+      "authorization_header_present": true,
+      "network_sent": false
+    },
+    "CLI with an explicit URL": {
+      "destination": "explicit synthetic origin",
+      "authorization_header_present": true,
+      "network_sent": false
+    }
+  },
+  "schema": 45,
+  "beta_tree_matches_main": true,
+  "active_at_planning": 15,
+  "limit_at_planning": 5,
+  "consumers": [
+    "CLI",
+    "hooks",
+    "Docker worker",
+    "attachments",
+    "browser",
+    "API",
+    "administration"
+  ],
+  "roles": [
+    "worker",
+    "project member",
+    "administrator"
+  ],
+  "compatibility": [
+    "old client on upgraded server",
+    "updated client on old server",
+    "guarded reader on upgraded database",
+    "roll forward on the same database"
+  ],
+  "provenance": "Synthetic pre-change reproduction. Active and limit counts are the planning snapshot only."
+}

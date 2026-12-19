@@ -101,6 +101,9 @@
             "$ref": "#/components/schemas/BugDetails",
             "description": "Bug-specific details; omitted for ordinary tasks."
           },
+          "work_status": {
+            "$ref": "#/components/schemas/WorkStatus"
+          },
           "agent_work": {
             "$ref": "#/components/schemas/AgentWork",
             "description": "Latest structured agent progress snapshot; omitted when no pulse has been published."

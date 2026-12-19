@@ -18,6 +18,7 @@ type Project struct {
 	OpenTaskCount             int     `json:"open_task_count,omitempty"`
 	ActiveTaskCount           *int    `json:"active_task_count,omitempty"`
 	ActiveTaskLimit           int     `json:"active_task_limit,omitempty"`
+	CapacityConfigurable      bool    `json:"capacity_configurable,omitempty"`
 	OverdueTaskCount          int     `json:"overdue_task_count,omitempty"`
 	ColumnCount               int     `json:"column_count,omitempty"`
 	Version                   int64   `json:"version,omitempty"`

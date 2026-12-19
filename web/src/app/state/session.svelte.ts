@@ -56,7 +56,7 @@ class SessionState {
     || Object.values(board.quickAddTitle).some((value) => value.trim())
     || releasePlan.showReleaseModal && (releasePlan.releaseModalName || releasePlan.releaseModalDescription || releasePlan.releaseModalTargetDate)
     || workspace.view === 'settings' && (settings.agentNameDraft || settings.agentDescriptionDraft || tokens.name || admin.adminColumnName
-      || admin.adminProject && (admin.adminProjectName !== admin.adminProject.name || admin.adminProjectDescription !== (admin.adminProject.description || '') || admin.adminProjectColor !== (admin.adminProject.color || '#64748b') || admin.adminChecklistPolicy !== (admin.adminProject.checklist_completion_policy || 'warn')))
+      || admin.adminProject && (admin.limitChanged || admin.adminProjectName !== admin.adminProject.name || admin.adminProjectDescription !== (admin.adminProject.description || '') || admin.adminProjectColor !== (admin.adminProject.color || '#64748b') || admin.adminChecklistPolicy !== (admin.adminProject.checklist_completion_policy || 'warn')))
   ));
 }
 

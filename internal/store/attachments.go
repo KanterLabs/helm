@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/KanterLabs/helm/internal/attachments"
 )
 
 type Attachment struct {
@@ -41,14 +43,14 @@ func attachmentFromRow(row interface{ Scan(...any) error }) (Attachment, error) 
 const visibleAttachment = `a.ready=1 AND a.status<>'deleted' AND a.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM task_attachment_links l JOIN comments c ON c.id=l.comment_id WHERE l.attachment_id=a.id AND c.deleted_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM task_attachment_links l JOIN task_agent_work_history h ON h.id=l.progress_id JOIN comments c ON c.id=h.generated_comment_id WHERE l.attachment_id=a.id AND c.deleted_at IS NOT NULL)`
 
 func (s *Store) GetAttachment(ctx context.Context, id string) (Attachment, error) {
-	a, err := attachmentFromRow(s.DB.QueryRowContext(ctx, `SELECT `+attachmentColumns+` FROM task_attachments a WHERE a.id=? AND `+visibleAttachment, id))
+	a, err := attachmentFromRow(s.sql().QueryRowContext(ctx, `SELECT `+attachmentColumns+` FROM task_attachments a WHERE a.id=? AND `+visibleAttachment, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}
 	return a, err
 }
 func (s *Store) ListAttachments(ctx context.Context, taskID, actorID string, staged, admin bool, limit, offset int) ([]Attachment, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+attachmentColumns+` FROM task_attachments a WHERE a.task_id=? AND `+visibleAttachment+` AND (a.status='published' OR (? AND a.status='staged' AND (a.actor_id=? OR ?))) ORDER BY a.created_at DESC,a.id DESC LIMIT ? OFFSET ?`, taskID, staged, actorID, admin, limit, offset)
+	rows, err := s.sql().QueryContext(ctx, `SELECT `+attachmentColumns+` FROM task_attachments a WHERE a.task_id=? AND `+visibleAttachment+` AND (a.status='published' OR (? AND a.status='staged' AND (a.actor_id=? OR ?))) ORDER BY a.created_at DESC,a.id DESC LIMIT ? OFFSET ?`, taskID, staged, actorID, admin, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -64,6 +66,54 @@ func (s *Store) ListAttachments(ctx context.Context, taskID, actorID string, sta
 	return out, rows.Err()
 }
 
+// InstallAttachment publishes a prepared directory while the GC lease and
+// the mutation writer are both held. Install clears Dir as soon as rename
+// succeeds, even when syncing its parent directories subsequently fails.
+func (s *Store) InstallAttachment(root, id string, p *attachments.Prepared) error {
+	if s.writer == nil {
+		return errors.New("attachment installation requires a mutation writer")
+	}
+	err := p.Install(root, id)
+	if p.Dir == "" {
+		s.writer.onAbort = append(s.writer.onAbort, func() { _ = attachments.RemoveObject(root, id) })
+	}
+	return err
+}
+
+// AttachmentReplay checks the legacy actor/task-scoped upload identity.
+// It is separate from the JSON receipt table because uploads return current
+// metadata and still require a readable immutable file.
+func (s *Store) AttachmentReplay(ctx context.Context, a Attachment, key, hash string) (Attachment, bool, error) {
+	return attachmentReplay(ctx, s.sql(), a, key, hash)
+}
+
+func attachmentReplay(ctx context.Context, q dependencySQL, a Attachment, key, hash string) (Attachment, bool, error) {
+	if key == "" {
+		return Attachment{}, false, nil
+	}
+	var id, oldHash, status string
+	var ready bool
+	err := q.QueryRowContext(ctx, `SELECT id,request_hash,ready,status FROM task_attachments
+ WHERE actor_id=? AND task_id=? AND idempotency_key=?`, a.ActorID, a.TaskID, key).Scan(&id, &oldHash, &ready, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Attachment{}, false, nil
+	}
+	if err != nil {
+		return Attachment{}, false, err
+	}
+	if oldHash != hash {
+		return Attachment{}, true, conflict("Idempotency-Key was used for a different upload", nil)
+	}
+	if !ready || status == "deleted" {
+		return Attachment{}, true, conflict("upload is unavailable; use a new Idempotency-Key", nil)
+	}
+	existing, err := attachmentFromRow(q.QueryRowContext(ctx, `SELECT `+attachmentColumns+` FROM task_attachments a WHERE a.id=? AND `+visibleAttachment, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Attachment{}, true, ErrNotFound
+	}
+	return existing, true, err
+}
+
 // ReserveAttachment atomically accounts retained bytes before installation.
 // Only MarkAttachmentReady makes the reserved object visible to readers.
 func (s *Store) ReserveAttachment(ctx context.Context, a Attachment, key, hash string, quota int64) (Attachment, bool, error) {
@@ -72,27 +122,14 @@ func (s *Store) ReserveAttachment(ctx context.Context, a Attachment, key, hash s
 	}
 	replay := false
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
-		if key != "" {
-			existing, e := attachmentFromRow(tx.QueryRowContext(ctx, `SELECT `+attachmentColumns+` FROM task_attachments a WHERE a.actor_id=? AND a.task_id=? AND a.idempotency_key=?`, a.ActorID, a.TaskID, key))
-			if e == nil {
-				var oldHash string
-				var ready int
-				if e = tx.QueryRowContext(ctx, `SELECT request_hash,ready FROM task_attachments WHERE id=?`, existing.ID).Scan(&oldHash, &ready); e != nil {
-					return e
-				}
-				if oldHash != hash {
-					return &Error{Kind: ErrConflict, Message: "Idempotency-Key was used for a different upload"}
-				}
-				if ready != 1 || existing.Status == "deleted" {
-					return &Error{Kind: ErrConflict, Message: "upload is unavailable; use a new Idempotency-Key"}
-				}
-				a = existing
-				replay = true
-				return nil
-			}
-			if !errors.Is(e, sql.ErrNoRows) {
-				return e
-			}
+		existing, found, e := attachmentReplay(ctx, tx, a, key, hash)
+		if e != nil {
+			return e
+		}
+		if found {
+			a = existing
+			replay = true
+			return nil
 		}
 		// SQLite serializes this write before the quota read, including on deferred tx.
 		if _, e := tx.ExecContext(ctx, `UPDATE projects SET id=id WHERE id=?`, a.ProjectID); e != nil {
@@ -110,7 +147,7 @@ func (s *Store) ReserveAttachment(ctx context.Context, a Attachment, key, hash s
 		a.Status = "staged"
 		a.CreatedAt = now()
 		a.UpdatedAt = a.CreatedAt
-		_, e := tx.ExecContext(ctx, `INSERT INTO task_attachments(id,task_id,project_id,actor_id,filename,content_type,size_bytes,sha256,width,height,status,caption,commit_sha,build,viewport_width,viewport_height,version,created_at,updated_at,idempotency_key,request_hash,stored_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''),?,?)`, a.ID, a.TaskID, a.ProjectID, a.ActorID, a.Filename, a.ContentType, a.SizeBytes, a.SHA256, a.Width, a.Height, a.Status, a.Caption, a.CommitSHA, a.Build, a.ViewportWidth, a.ViewportHeight, a.Version, a.CreatedAt, a.UpdatedAt, key, hash, a.StoredBytes)
+		_, e = tx.ExecContext(ctx, `INSERT INTO task_attachments(id,task_id,project_id,actor_id,filename,content_type,size_bytes,sha256,width,height,status,caption,commit_sha,build,viewport_width,viewport_height,version,created_at,updated_at,idempotency_key,request_hash,stored_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''),?,?)`, a.ID, a.TaskID, a.ProjectID, a.ActorID, a.Filename, a.ContentType, a.SizeBytes, a.SHA256, a.Width, a.Height, a.Status, a.Caption, a.CommitSHA, a.Build, a.ViewportWidth, a.ViewportHeight, a.Version, a.CreatedAt, a.UpdatedAt, key, hash, a.StoredBytes)
 		return e
 	})
 	return a, replay, err
@@ -122,8 +159,11 @@ func (s *Store) MarkAttachmentReady(ctx context.Context, id string) error {
 			return err
 		}
 		changed, err := result.RowsAffected()
-		if err != nil || changed == 0 {
+		if err != nil {
 			return err
+		}
+		if changed != 1 {
+			return conflict("attachment reservation is unavailable", nil)
 		}
 		var actorID, projectID, taskID string
 		if err = tx.QueryRowContext(ctx, `SELECT actor_id,project_id,task_id FROM task_attachments WHERE id=?`, id).Scan(&actorID, &projectID, &taskID); err != nil {
@@ -134,7 +174,7 @@ func (s *Store) MarkAttachmentReady(ctx context.Context, id string) error {
 	})
 }
 func (s *Store) CancelAttachmentReservation(ctx context.Context, id string) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM task_attachments WHERE id=? AND ready=0`, id)
+	_, err := s.sql().ExecContext(ctx, `DELETE FROM task_attachments WHERE id=? AND ready=0`, id)
 	return err
 }
 func (s *Store) UpdateAttachment(ctx context.Context, id, actorID string, version int64, admin, remove bool, caption, commit, build string, vw, vh int) (Attachment, error) {

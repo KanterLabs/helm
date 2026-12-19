@@ -13,6 +13,7 @@ import { createViewsApi } from './api/views';
 import { auditsApi } from './api/audits';
 import { membershipApi } from './api/membership';
 import { decisionsApi } from './api/decisions';
+import { reviewApi } from './api/review';
 import { collectPages } from './api/client';
 import type { Actor, Collection, Task, Release } from './types';
 import type { TaskListParams, IssueListParams, ReleaseListParams } from './api/params';
@@ -37,7 +38,8 @@ export const api = {
   ...createViewsApi((): ReturnType<typeof createViewsApi> => api),
   ...auditsApi,
   ...membershipApi,
-  ...decisionsApi
+  ...decisionsApi,
+  ...reviewApi
 };
 
 /** Fetch every page for a board while retaining the contract's cursor API. */

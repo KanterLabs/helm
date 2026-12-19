@@ -150,8 +150,8 @@ func (s *Server) agents(w http.ResponseWriter, r *http.Request, identity auth.Id
 		if payload.Description != nil {
 			description = *payload.Description
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			actor, err := s.Store.CreateAgent(r.Context(), store.Actor{Kind: "agent", Name: strings.TrimSpace(*payload.Name), Description: description, ProjectIDs: payload.ProjectIDs}, identity.Actor.ID, "")
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			actor, err := st.CreateAgent(r.Context(), store.Actor{Kind: "agent", Name: strings.TrimSpace(*payload.Name), Description: description, ProjectIDs: payload.ProjectIDs}, identity.Actor.ID, "")
 			if err != nil {
 				return 0, nil, "", err
 			}
@@ -266,8 +266,8 @@ func (s *Server) createAgentToken(w http.ResponseWriter, r *http.Request, identi
 		}
 		expires = &parsed
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		token, plain, err := s.Store.CreateTokenBy(r.Context(), agentID, identity.Actor.ID, *payload.Name, payload.Scopes, payload.ProjectIDs, expires)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		token, plain, err := st.CreateTokenBy(r.Context(), agentID, identity.Actor.ID, *payload.Name, payload.Scopes, payload.ProjectIDs, expires)
 		if err != nil {
 			return 0, nil, "", err
 		}
@@ -283,8 +283,8 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request, identity au
 	if !requireAdmin(w, identity) {
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		if err := s.Store.DeleteTokenBy(r.Context(), id, identity.Actor.ID); err != nil {
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		if err := st.DeleteTokenBy(r.Context(), id, identity.Actor.ID); err != nil {
 			return 0, nil, "", err
 		}
 		return http.StatusNoContent, nil, "", nil

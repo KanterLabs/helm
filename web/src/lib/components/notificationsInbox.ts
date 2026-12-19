@@ -1,13 +1,15 @@
 // Labels and formatting helpers for NotificationsInbox.svelte.
 import { ApiError, type Notification } from '../types';
 
-export type PreferenceKey = 'assignments' | 'mentions' | 'blockers' | 'state_changes';
+export type PreferenceKey = 'assignments' | 'mentions' | 'blockers' | 'state_changes' | 'work_requests';
 
 export const preferenceOptions: Array<{ key: PreferenceKey; label: string }> = [
   { key: 'assignments', label: 'Assignments' },
   { key: 'mentions', label: 'Mentions' },
   { key: 'blockers', label: 'Blockers' },
-  { key: 'state_changes', label: 'State changes' }
+  { key: 'state_changes', label: 'State changes' },
+  // Review, question and continuation requests. Muting never hides the work itself.
+  { key: 'work_requests', label: 'Work requests' }
 ];
 
 export function friendlyError(reason: unknown, fallback: string): string {

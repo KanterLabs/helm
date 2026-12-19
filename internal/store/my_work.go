@@ -44,12 +44,17 @@ func (s *Store) listMyWorkFiltered(ctx context.Context, actorID string, projectI
 		query += ` LEFT JOIN task_agent_work aw ON aw.task_id=t.id JOIN projects p ON p.id=t.project_id
         WHERE t.deleted_at IS NULL AND t.completed_at IS NULL AND p.archived_at IS NULL AND c.archived_at IS NULL
         AND (c.semantic_state='blocked'
-        OR ((aw.state IN ('handoff','waiting','verifying') OR julianday(aw.updated_at)<=julianday(?))
+        OR (t.id IN (SELECT task_id FROM task_dependencies) AND ` + admissionUnmetPrerequisites + `)
+        OR (t.claimed_by IS NOT NULL AND EXISTS (SELECT 1 FROM work_claim_deadlines d
+            WHERE d.task_id=t.id AND d.has_progress=0 AND julianday(d.started_at)<=julianday(?)))
+        OR (aw.task_id IS NOT NULL AND ` + actionablePulseSQL + `
+            AND NOT EXISTS (SELECT 1 FROM work_claim_deadlines d WHERE d.task_id=t.id AND d.has_progress=0)
             AND NOT EXISTS (SELECT 1 FROM events m WHERE m.task_id=t.id AND m.type='task.moved'
               AND m.cursor>coalesce((SELECT max(e.cursor) FROM events e WHERE e.task_id=t.id AND e.type='task.progressed'),0)
-              AND json_extract(m.payload,'$.to_column_state') IN ('backlog','ready')))
-        OR (c.semantic_state='active' AND (t.claimed_by IS NULL OR COALESCE(julianday(t.claim_expires_at),0)<=julianday(?))))`
-		args = append(args, agentWorkStaleCutoff(readAt), timestamp)
+              AND json_extract(CASE WHEN json_valid(m.payload) THEN m.payload ELSE '{}' END,'$.to_column_state') IN ('backlog','ready')))
+        OR (c.semantic_state='active' AND ((t.claimed_by IS NULL AND NOT EXISTS (SELECT 1 FROM actors owner WHERE owner.id=t.assignee_id AND owner.kind='human'))
+            OR (t.claimed_by IS NOT NULL AND COALESCE(julianday(t.claim_expires_at),0)<=julianday(?)))))`
+		args = append(args, agentWorkStaleCutoff(readAt), agentWorkStaleCutoff(readAt), timestamp)
 	} else if filter.LiveWork {
 		// Live work is a workspace pulse view rather than an actor-assignment
 		// view: every unfinished task with a pulse in an active project is
@@ -153,9 +158,9 @@ func (s *Store) listMyWorkFiltered(ctx context.Context, actorID string, projectI
 	}
 	if filter.ActionNeeded {
 		if filter.LiveWork {
-			query += ` AND (aw.state IN ('waiting', 'handoff') OR julianday(aw.updated_at) <= julianday(?))`
+			query += ` AND ` + actionablePulseSQL + ``
 		} else {
-			query += ` AND EXISTS (SELECT 1 FROM task_agent_work aw WHERE aw.task_id=t.id AND (aw.state IN ('waiting', 'handoff') OR julianday(aw.updated_at) <= julianday(?)))`
+			query += ` AND EXISTS (SELECT 1 FROM task_agent_work aw WHERE aw.task_id=t.id AND ` + actionablePulseSQL + `)`
 		}
 		args = append(args, staleCutoff)
 	}
@@ -179,13 +184,13 @@ func (s *Store) listMyWorkFiltered(ctx context.Context, actorID string, projectI
 	// Cursor is an opaque offset. Live work prioritizes actionable pulses and
 	// then the newest pulse; the legacy view retains its claimed/board order.
 	if filter.LiveWork {
-		query += ` ORDER BY CASE WHEN aw.state IN ('waiting', 'handoff') OR julianday(aw.updated_at) <= julianday(?) THEN 0 ELSE 1 END, aw.updated_at DESC, t.updated_at DESC, t.id LIMIT ? OFFSET ?`
+		query += ` ORDER BY CASE WHEN ` + actionablePulseSQL + ` THEN 0 ELSE 1 END, aw.updated_at DESC, t.updated_at DESC, t.id LIMIT ? OFFSET ?`
 		args = append(args, staleCutoff, limit+1, filter.Cursor)
 	} else {
 		query += ` ORDER BY CASE WHEN t.claimed_by=? AND t.claim_expires_at IS NOT NULL AND julianday(t.claim_expires_at) > julianday(?) THEN 0 ELSE 1 END, c.position, t.position, t.updated_at DESC, t.id LIMIT ? OFFSET ?`
 		args = append(args, actorID, timestamp, limit+1, filter.Cursor)
 	}
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -219,7 +224,7 @@ func (s *Store) listMyWorkFiltered(ctx context.Context, actorID string, projectI
 
 func (s *Store) SeedDemo(ctx context.Context, actorID string) error {
 	var count int
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(1) FROM projects`).Scan(&count); err != nil {
+	if err := s.sql().QueryRowContext(ctx, `SELECT COUNT(1) FROM projects`).Scan(&count); err != nil {
 		return err
 	}
 	if count > 0 {

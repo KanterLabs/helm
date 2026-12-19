@@ -149,6 +149,7 @@ def _release_workflow_projection(queue: dict[str, Any]) -> dict[str, Any]:
     claimable = count("claimable")
     blockers = (
         ("dependency_blocked", "dependency blockers"),
+        ("unavailable", "tasks awaiting admission or a decision"),
         ("manually_blocked", "manual blockers"),
         ("claimed_elsewhere", "foreign claims"),
         ("cross_release_conflicts", "cross-release conflicts"),
@@ -280,5 +281,3 @@ def cmd_release_work(client: Client, args: argparse.Namespace) -> Any:
 # helper directly; the parser uses the plural command-family spelling.
 cmd_release_list = cmd_releases_list
 cmd_release_get = cmd_releases_get
-
-

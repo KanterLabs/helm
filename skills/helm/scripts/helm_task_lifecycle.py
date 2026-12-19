@@ -29,6 +29,7 @@ def cmd_start(client: Client, args: argparse.Namespace) -> Any:
     description = "Goal: " + args.goal.strip()
     if args.step:
         description += "\n\nCheckpoints\n" + "\n".join(f"- [ ] {step.strip()}" for step in args.step)
+    args.priority_reason = _priority_intent(client, args)
     if _uses_agent_admission(client):
         intent = _admission_intent(
             args,
@@ -86,11 +87,16 @@ def cmd_backlog(client: Client, args: argparse.Namespace) -> Any:
         description += "\n\nAcceptance criteria\n" + "\n".join(f"- [ ] {step.strip()}" for step in args.step)
     create_path = f"/projects/{parse.quote(project_id, safe='')}/tasks"
     create_body = {"title": args.title.strip(), "description": description, "column_id": backlog["id"], "priority": args.priority}
+    discover = getattr(client, "supports", None)
+    atomic = discover is not None and discover("atomic_task_creation")
+    # Preserve the original deterministic namespace on legacy deployments.
+    # The atomic protocol binds one operation to one body on the server.
+    detail = "" if atomic else create_body
     created, _ = client.call(
         "POST",
         create_path,
         body=create_body,
-        idempotency_key=_command_mutation_id(args.operation_id, "POST", create_path, create_body),
+        idempotency_key=_command_mutation_id(args.operation_id, "POST", create_path, detail),
     )
     if not isinstance(created, dict) or not isinstance(created.get("version"), int):
         raise HelmError("Helm returned an unexpected created task")
@@ -100,6 +106,7 @@ def cmd_backlog(client: Client, args: argparse.Namespace) -> Any:
 def cmd_resume(client: Client, args: argparse.Namespace) -> Any:
     args.operation_id = _command_operation_id(getattr(args, "operation_id", None))
     current = _task(client, args.task)
+    args.priority_reason = _priority_intent(client, args)
     if _uses_agent_admission(client):
         project_id = _admission_text(current.get("project_id"))
         task_key = _admission_text(current.get("key"))
@@ -180,5 +187,3 @@ def cmd_resume(client: Client, args: argparse.Namespace) -> Any:
         break
     _record_session_start(moved, project_id, args.operation_id, snapshot_ready=snapshot_ready)
     return {"task": moved, "agent_notes": _agent_notes(client, task_id), "operation_id": args.operation_id}
-
-

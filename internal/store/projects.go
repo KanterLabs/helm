@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -23,6 +24,8 @@ type ProjectInput struct {
 	Favorite                  *bool
 	Archived                  *bool
 	ChecklistCompletionPolicy *string
+	ActiveTaskLimit           *int
+	CapacityReason            *string
 }
 
 type ColumnInput struct {
@@ -40,12 +43,19 @@ const projectSelectWithCounts = `SELECT ` + projectFields + `,
 	 WHERE t.project_id = projects.id AND t.deleted_at IS NULL AND c.semantic_state = 'completed'),
 	(SELECT COUNT(*) FROM columns WHERE project_id = projects.id AND archived_at IS NULL),
 	(SELECT COUNT(*) FROM tasks WHERE project_id = projects.id AND deleted_at IS NULL AND due_at < ? AND completed_at IS NULL),
-	(SELECT COUNT(*) FROM columns c JOIN tasks t ON t.project_id = c.project_id AND t.column_id = c.id
-	 WHERE c.project_id = projects.id AND ` + activeCardPredicate + `)
+	` + projectActiveCountSQL + `, active_task_limit
 	FROM projects`
 const columnSelect = `SELECT id, project_id, name, semantic_state, position, archived_at, ordering_version, created_at, updated_at, version FROM columns`
 
 func validateProjectInput(input ProjectInput, creating bool) (ProjectInput, error) {
+	if input.ActiveTaskLimit != nil || input.CapacityReason != nil {
+		if creating || input.ActiveTaskLimit == nil || *input.ActiveTaskLimit < 1 {
+			return ProjectInput{}, invalid("active_task_limit must be a positive integer on an existing project", nil)
+		}
+		if input.CapacityReason == nil || strings.TrimSpace(*input.CapacityReason) == "" || utf8.RuneCountInString(strings.TrimSpace(*input.CapacityReason)) > 1000 {
+			return ProjectInput{}, invalid("capacity_reason must contain 1 to 1000 characters", nil)
+		}
+	}
 	if creating && input.Name == nil {
 		return ProjectInput{}, invalid("name is required", nil)
 	}
@@ -200,10 +210,26 @@ func deriveKey(name string) string {
 	return b.String()
 }
 
+const projectByReference = ` WHERE id = ? OR slug = ? OR key = ? LIMIT 1`
+
+// ResolveProjectReference uses the same id, slug and key lookup as GetProject.
+// Scope checks and admission need the id without counting the entire board.
+func (s *Store) ResolveProjectReference(ctx context.Context, reference string) (string, error) {
+	reference = strings.TrimSpace(reference)
+	var id string
+	err := s.sql().QueryRowContext(ctx, `SELECT id FROM projects`+projectByReference,
+		reference, strings.ToLower(reference), strings.ToUpper(reference)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", notFound("project not found")
+	}
+	return id, err
+}
+
 func (s *Store) GetProject(ctx context.Context, reference string) (Project, error) {
 	reference = strings.TrimSpace(reference)
-	row := s.DB.QueryRowContext(ctx, projectSelectWithCounts+` WHERE id = ? OR slug = ? OR key = ? LIMIT 1`, now(), reference, strings.ToLower(reference), strings.ToUpper(reference))
+	row := s.sql().QueryRowContext(ctx, projectSelectWithCounts+projectByReference, now(), reference, strings.ToLower(reference), strings.ToUpper(reference))
 	p, err := scanProject(row, true)
+	p.CapacityConfigurable = ConfigurableCapacityEnabled(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Project{}, notFound("project not found")
 	}
@@ -257,7 +283,7 @@ func (s *Store) listProjectsFiltered(ctx context.Context, limit, offset int, fil
 	}
 	query += ` ORDER BY favorite DESC, lower(name), id LIMIT ? OFFSET ?`
 	args = append(args, limit, offset)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -268,6 +294,7 @@ func (s *Store) listProjectsFiltered(ctx context.Context, limit, offset int, fil
 		if err != nil {
 			return nil, err
 		}
+		p.CapacityConfigurable = ConfigurableCapacityEnabled(ctx)
 		result = append(result, p)
 	}
 	return result, rows.Err()
@@ -286,6 +313,14 @@ func (s *Store) UpdateProjectWithVersion(ctx context.Context, id string, input P
 	validated, err := validateProjectInput(input, false)
 	if err != nil {
 		return Project{}, err
+	}
+	if validated.ActiveTaskLimit != nil {
+		if !ConfigurableCapacityEnabled(ctx) {
+			return Project{}, forbidden("project limit changes are disabled")
+		}
+		if expected == nil {
+			return Project{}, ErrPrecondition
+		}
 	}
 	if expected != nil && *expected <= 0 {
 		return Project{}, ErrPrecondition
@@ -324,11 +359,23 @@ func (s *Store) UpdateProjectWithVersion(ctx context.Context, id string, input P
 	updated := now()
 	err = s.withImmediateTx(ctx, func(tx dependencySQL) error {
 		var wasArchived bool
-		if err := tx.QueryRowContext(ctx, `SELECT archived_at IS NOT NULL FROM projects WHERE id=?`, current.ID).Scan(&wasArchived); err != nil {
+		var previousLimit int
+		if err := tx.QueryRowContext(ctx, `SELECT archived_at IS NOT NULL, active_task_limit FROM projects WHERE id=?`, current.ID).Scan(&wasArchived, &previousLimit); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
 			return err
+		}
+		if validated.ActiveTaskLimit != nil {
+			var admin bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM actors a
+                JOIN workspace_memberships m ON m.actor_id=a.id
+                WHERE a.id=? AND a.kind='human' AND a.disabled_at IS NULL AND m.role IN ('owner','admin'))`, actorID).Scan(&admin); err != nil {
+				return err
+			}
+			if !admin {
+				return forbidden("changing capacity requires a workspace administrator")
+			}
 		}
 		archived := wasArchived
 		if validated.Archived != nil {
@@ -345,8 +392,8 @@ func (s *Store) UpdateProjectWithVersion(ctx context.Context, id string, input P
 		if validated.ChecklistCompletionPolicy != nil {
 			checklistPolicy = *validated.ChecklistCompletionPolicy
 		}
-		query := `UPDATE projects SET key=?, slug=?, name=?, description=?, color=?, favorite=?, archived_at=?, checklist_completion_policy=?, version=version+1, updated_at=? WHERE id=?`
-		args := []any{key, slug, name, description, color, boolInt(favorite), archivedValue, checklistPolicy, updated, current.ID}
+		query := `UPDATE projects SET key=?, slug=?, name=?, description=?, color=?, favorite=?, archived_at=?, checklist_completion_policy=?, active_task_limit=coalesce(?,active_task_limit), version=version+1, updated_at=? WHERE id=?`
+		args := []any{key, slug, name, description, color, boolInt(favorite), archivedValue, checklistPolicy, validated.ActiveTaskLimit, updated, current.ID}
 		if expected != nil {
 			query += ` AND version=?`
 			args = append(args, *expected)
@@ -377,6 +424,11 @@ func (s *Store) UpdateProjectWithVersion(ctx context.Context, id string, input P
 			}
 		}
 		returnEvent := map[string]any{"key": key, "slug": slug, "name": name, "archived": archived, "checklist_completion_policy": checklistPolicy, "version": current.Version + 1}
+		if validated.ActiveTaskLimit != nil {
+			returnEvent["previous_active_task_limit"] = previousLimit
+			returnEvent["active_task_limit"] = *validated.ActiveTaskLimit
+			returnEvent["capacity_reason"] = strings.TrimSpace(*validated.CapacityReason)
+		}
 		_, err = insertEvent(ctx, tx, "project.updated", actorID, current.ID, "", returnEvent)
 		return err
 	})

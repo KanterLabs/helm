@@ -71,6 +71,13 @@ components:
             - manually_blocked
             - claimed_elsewhere
             - cross_release_conflict
+            - unavailable
+        reason:
+          type: string
+          description: Admission reason when this task is currently unavailable.
+        unlocks_urgent:
+          type: boolean
+          description: Completing this prerequisite would clear the last dependency of an urgent task.
         blocked_by:
           type: array
           maxItems: 200
@@ -131,6 +138,9 @@ components:
           type: integer
           minimum: 0
         claimed_elsewhere:
+          type: integer
+          minimum: 0
+        unavailable:
           type: integer
           minimum: 0
         cross_release_conflicts:

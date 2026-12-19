@@ -10,7 +10,7 @@ import (
 // New mutations do not reserve lifetime usage.
 func (s *Store) AgentMutationUsage(ctx context.Context, actorID string) (int64, error) {
 	var used int64
-	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(reserved_bytes, 0) FROM actor_resource_usage WHERE actor_id=?`, actorID).Scan(&used)
+	err := s.sql().QueryRowContext(ctx, `SELECT COALESCE(reserved_bytes, 0) FROM actor_resource_usage WHERE actor_id=?`, actorID).Scan(&used)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}

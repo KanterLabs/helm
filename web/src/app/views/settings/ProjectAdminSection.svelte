@@ -4,6 +4,7 @@
   // Project metadata and column administration.
   import { confirmAdminColumnArchive, confirmAdminColumnCreate, confirmAdminColumnMove, confirmAdminColumnSave, confirmAdminProjectArchive, confirmAdminProjectSave, loadAdminColumns, loadProjectAdmin, setAdminProjectDraft } from '../../admin';
   import PortableBundlePanel from '../../../lib/components/attachments/PortableBundlePanel.svelte';
+  import { capacitySummary } from '../../../lib/capacity';
   import { session } from '../../state/session.svelte';
   import { stateLabels } from '../../constants';
   import { admin } from '../../state/admin.svelte';
@@ -23,7 +24,18 @@
       <div class="form-row"><label>Project name<input bind:value={admin.adminProjectName} maxlength="200" /></label><label>Accent color<input class="color-input" type="color" bind:value={admin.adminProjectColor} /></label></div>
       <label>Description <span class="optional">Optional</span><textarea rows="3" maxlength="20000" bind:value={admin.adminProjectDescription}></textarea></label>
       <label>Checklist completion policy<select bind:value={admin.adminChecklistPolicy}><option value="warn">Warn · allow completion with open items</option><option value="require">Require · block completion until all items are checked</option></select><span class="field-hint">Applies to task moves, bug resolution, and columns remapped to Done.</span></label>
-      <div class="form-actions"><button class="button quiet-button" type="button" on:click={() => confirmAdminProjectArchive(admin.adminProject!)}>{admin.adminProject.archived_at ? 'Restore project' : 'Archive project'}</button><button class="button primary" type="submit" disabled={admin.adminSaving || !admin.adminProjectName.trim()}>{#if admin.adminSaving}<span class="button-spinner"></span>{/if}Save project</button></div>
+      {#if admin.adminProject.capacity_configurable}
+        <label>In Progress limit
+          <input type="number" min="1" step="1" required bind:value={admin.activeLimit} />
+        </label>
+        {#if admin.limitChanged && admin.activeLimit && admin.activeLimit > 0 && Number.isSafeInteger(admin.activeLimit)}
+          <p class="field-hint" role="status">{admin.adminProject.active_task_count ?? 0} active · {capacitySummary(admin.adminProject.active_task_count ?? 0, admin.activeLimit)}. Existing cards stay in place.</p>
+          <label>Reason for changing the limit
+            <textarea required rows="2" maxlength="1000" bind:value={admin.capacityReason}></textarea>
+          </label>
+        {/if}
+      {/if}
+      <div class="form-actions"><button class="button quiet-button" type="button" on:click={() => confirmAdminProjectArchive(admin.adminProject!)}>{admin.adminProject.archived_at ? 'Restore project' : 'Archive project'}</button><button class="button primary" type="submit" disabled={admin.adminSaving || admin.limitInvalid || !admin.adminProjectName.trim()}>{#if admin.adminSaving}<span class="button-spinner"></span>{/if}Save project</button></div>
     </form>
     {#key `${admin.adminProject.id}:${session.user?.id}:${session.sessionGeneration}`}<PortableBundlePanel project={admin.adminProject} />{/key}
     <div class="admin-columns-heading"><div><h3>Columns</h3><p>Each semantic state must keep one live mapping. Archiving a column moves its tasks to another live column with the same state.</p></div></div>

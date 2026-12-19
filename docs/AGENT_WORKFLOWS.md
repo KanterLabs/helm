@@ -96,7 +96,13 @@ Completed tasks retain their last snapshot as history, but its `stale` and
 `action_needed` flags are inactive; completed tasks do not match live-work
 filters and the browser does not render their snapshot as a live pulse.
 
-Board-audit workflow:
+## Submitting and deciding a handoff
+
+Read `GET /api/v1` before submitting. With `agent_workflow_v2` enabled, post a normal progress body with `state=handoff` and `intent=review` or `intent=continuation` to `/api/v1/tasks/{task}/handoff`. Include an exact If-Match, Idempotency-Key and the current session and fence when bound. The server fills omitted next action and finish condition from the live admission. When the capability is absent, progress alone retains the claim. Use the existing explicit release action.
+
+Use `GET /api/v1/my-work?view=review` and `work_status` on the task to see the pending request and permitted actions. Post the current request ID, action and any required reason to `/api/v1/tasks/{task}/review` as an authorized person, again with the exact version and a fresh operation key. A lost response can be replayed with the same input. Keep a draft on conflict and inspect the latest task before changing the decision. The [operator guide](OVERHAUL_OPERATIONS.md) describes expiry and administrator recovery.
+
+## Board audits
 
 1. List or start a project audit with `GET|POST
    /api/v1/projects/{project}/audits`. Audit reads require `tasks:read`; audit

@@ -55,10 +55,19 @@ func (s *Server) importPortableBundle(w http.ResponseWriter, r *http.Request, id
 	hash.Write([]byte(r.URL.Query().Encode()))
 	digest := hash.Sum(nil)
 	r = r.WithContext(context.WithValue(r.Context(), requestBodyKey, digest))
+	if s.idempotencyReplay(w, r, identity) {
+		return
+	}
+	limits := s.attachmentLimits()
+	prepared, err := store.PreparePortableBundle(data, s.attachmentRoot(), limits)
+	if err != nil {
+		s.writeStoreError(w, err)
+		return
+	}
+	defer prepared.Close()
 	options := store.PortableImportOptions{TargetProjectID: targetProjectID, Conflict: conflict, DryRun: dryRun, ActorID: identity.Actor.ID}
-	run := func() (int, []byte, string, error) {
-		limits := s.attachmentLimits()
-		report, e := s.Store.ImportPortableBundle(r.Context(), data, s.attachmentRoot(), options, limits.ProjectQuotaBytes, limits)
+	run := func(st *store.Store) (int, []byte, string, error) {
+		report, e := st.ImportPreparedBundle(r.Context(), prepared, options, limits.ProjectQuotaBytes)
 		if e != nil {
 			return 0, nil, "", e
 		}
@@ -66,7 +75,7 @@ func (s *Server) importPortableBundle(w http.ResponseWriter, r *http.Request, id
 		return http.StatusOK, body, "", e
 	}
 	if dryRun && strings.TrimSpace(r.Header.Get("Idempotency-Key")) == "" {
-		status, body, _, e := run()
+		status, body, _, e := run(s.Store)
 		if e != nil {
 			s.writeStoreError(w, e)
 			return

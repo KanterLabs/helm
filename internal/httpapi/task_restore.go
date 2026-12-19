@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/KanterLabs/helm/internal/store"
 	"net/http"
 	"strings"
 
@@ -44,8 +45,8 @@ func (s *Server) restoreTask(w http.ResponseWriter, r *http.Request, identity au
 		return
 	}
 
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		restored, restoreErr := s.Store.RestoreTask(r.Context(), current.ID, version, identity.Actor.ID)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		restored, restoreErr := st.RestoreTask(r.Context(), current.ID, version, identity.Actor.ID)
 		if restoreErr != nil {
 			return 0, nil, "", restoreErr
 		}

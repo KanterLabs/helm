@@ -48,6 +48,13 @@ Normal cleanup confirms container removal before releasing the task claim.
 After abrupt host failure or loss of Helm access, the remaining claim expires
 on the server. An interrupted launcher can leave a stopped container for the
 operator to remove. Revocation is detected at the next check or permit expiry.
+The launcher asks for a lease of at least 30 seconds or the run ceiling plus
+20 seconds, whichever is greater. When the admission reply times out, the
+launcher refuses to start the workload. It checks the unique run session for
+an unused claim and releases a matching live binding if the authority responds.
+When unreachable, inspect the task and wait for expiry before another run. Interactive renewal never extends this
+worker's permit. Processes started directly by another launcher need their own
+enforcement mechanism.
 
 The repeatable synthetic journey uses an actual local Helm binary and Docker.
 It records the child command's canary, actor and concurrent launch denial,
@@ -58,4 +65,13 @@ disconnection, guard expiry after launcher death, and the execution deadline.
 python3 test/deployment-policy/agent_runner_e2e.py \
   --binary /path/to/helm --image python:3.11-bookworm \
   --artifact .artifacts/tc403/docker-worker.json
+python3 test/skill-updates/worker_loss.py \
+  --binary /path/to/helm --image python:3.11-bookworm \
+  --receipt .artifacts/tc403/worker-loss.json
 ```
+
+The second journey expires a disposable claim, revokes a synthetic token and
+withholds an admission response in independent runs. It checks that the
+container and its detached descendant stop within the permit window and
+that the delayed response leaves no running worker or unused live claim. Both commands require the specified
+image to be present locally.

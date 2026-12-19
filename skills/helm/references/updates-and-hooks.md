@@ -73,24 +73,62 @@ an actual update after GitHub main contains the reviewed change.
 
 ## Focus startup and recovery
 
-Each SessionStart emits one static Focus discovery reminder under 400
-characters, including fresh sessions without a tracked task, missing session
-identity, or unreadable/malformed private state. This reminder requires no
-project lookup, credentials, state extension, or API call. It preserves the
-user's explicit task scope and points to skill guidance rather than choosing
-a Focus automatically.
+Without a configured profile, or with `HELM_HOOKS_DISABLED=1`, hooks return
+an empty response and stay offline. An incomplete profile warns on SessionStart
+and stays offline for subsequent events. Run `config-check` in the same
+environment as the hook to find the missing setting. A configured SessionStart
+adds a brief Focus discovery reminder even without a task mapping. This static
+reminder requires no API call and preserves the user's explicit scope.
 
 Mapped sessions also recover safe task identity, operation ID, state, and
 checkpoint counts. Current bounded agent notes are fetched from Helm; note
 bodies are never persisted in hook state. If refresh fails, the hook warns
 without exposing the private error and asks the agent to check the task.
 Compaction recovery includes the same single reminder alongside that context.
+When a gateway or outage prevents verification, local context remains available
+with an explicit unverified warning. Confirm authority before executing work.
 
 PostToolUse and PreCompact may refresh due liveness for an eligible mapped
 task; they never perform Focus discovery/review or generate review comments.
 Heartbeat is throttled, does not renew the claim, and cannot replace a
 meaningful structured progress update. Before the initial snapshot,
 PostToolUse may remind the agent to publish it without sending a heartbeat.
-Waiting/handoff sessions are not kept alive automatically. Existing stop
-checks require a durable outcome for active work and fail open when recovery
-or the service is unavailable.
+For an admitted task in Working or Verifying, a distinct PostToolUse event
+with a fresh tool ID can trigger a separate renewal check. The hook checks the
+server's clock and the admission fence, current actor, snapshot and version
+under the same local lock as CLI updates. It renews a default 30-minute lease
+in its last ten minutes. Shorter explicit durations use their last third.
+Never depend on this for a launcher that supplies no activity events. See the
+[worker permit](worker-runner.md) for controlled execution.
+
+Waiting and handoff stop automatic liveness and renewal. Stop reconciles an
+ended admission before requesting a durable outcome. The hook remains
+fail-open when recovery data or the service is unavailable. It cannot stop
+arbitrary external processes.
+
+## Upgrade and rollback
+
+Upgrade the complete package and keep a copy of the first verified version
+that requires an explicit destination. A server rollback can use this client
+with legacy progress followed by explicit release. Never restore a client
+that silently chooses a server. Use the same private, complete profile across
+the upgrade. Existing session metadata migrates only when its local admission
+file binds that task to this origin, bearer and session. Otherwise verify the
+task and obtain fresh admission.
+
+For a pending skill revision, maintainers can rehearse a complete installation
+and restoration from an isolated Git repository. The publication fixture
+never changes the canonical repository or installed skills.
+
+```sh
+python3 test/skill-updates/run.py --fixture-source --previous-revision e36fc3b \
+  --candidate /path/to/candidate/helm \
+  --receipt .artifacts/skill/update.json --rollback-package .artifacts/skill/backup/helm
+python3 test/skill-updates/client_workflow.py \
+  --package .artifacts/skill/backup/helm --baseline /path/to/previous/helm \
+  --candidate /path/to/candidate/helm --receipt .artifacts/skill/workflow.json
+```
+
+Supply an unused backup path and preserve its `.source-revision` marker.
+For a release revision, run without `--fixture-source` and verify the actual
+published main revision separately.

@@ -43,9 +43,13 @@ writes or lowers it. Gitea's `checks`, `browser`, `race` and `container` jobs
 | D7 | Candidate already configured and healthy | No mutation; record `already-current`. |
 | D8 | Candidate already configured but not healthy | No restart loop; fail for operator inspection. |
 | D9 | Stop request does not reach a stopped status in time | Fail without patching; the previous release is left as configured. |
-| D10 | Environment PATCH read-back differs from the candidate | Restore the previous pair, start and verify it; fail. |
-| D11 | Candidate never reaches `running:healthy` (container healthcheck covers `/healthz` and `/readyz`) | Stop, restore the previous pair, start and verify; record `failed-recovery-verified`; fail. |
+| D10 | Environment PATCH read-back differs from the candidate | Restore the preflighted recovery pair, start and verify it, then report failure. |
+| D11 | Candidate never reaches `running:healthy` (container healthcheck covers `/healthz` and `/readyz`) | Stop, restore the preflighted recovery pair, start and verify it, then record `failed-recovery-verified`; fail. |
 | D12 | Recovery also fails | Stop the service (fail closed) and record `failed-recovery-failed`. |
 | D13 | Coolify API error, timeout, redirect, invalid or oversized JSON | Treated as a failure of the current stage; redirects are never followed. |
 | D14 | Stop prunes the previous image | Stop always uses `docker_cleanup=false` so recovery can start it. |
 | D15 | A CI-built binary differs from the binary hash an operator recorded in the lane's admission marker | Boot admission no longer pins the executable (`internal/deployadmission`); data/lock identity, uid 70541 without capabilities, NoNewPrivs, the read-only root-owned authority, the single-writer lock, floor 41 and lane still gate startup. Existing markers stay valid. |
+| D16 | A candidate or recovery image lacks the writer capabilities required by the highest possible schema | Refuse before stopping the active service. Qualify a compatible recovery image for the lane. |
+| D17 | The image probe fails, returns malformed metadata, or the configured pair drifts during preflight | Refuse deployment without changing service state. |
+
+See [rollback writer selection](WRITE_RECOVERY.md#choosing-a-safe-rollback-writer) for the capability matrix, lane variables and isolated proof.

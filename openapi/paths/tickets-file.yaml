@@ -9,6 +9,8 @@ paths:
           type: string
     post:
       operationId: fileTicket
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       summary: File a ticket into a project
       description: |
         Moves a ticket into an active project other than the queue. It gets

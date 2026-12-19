@@ -139,6 +139,11 @@
       ],
       "delete": {
         "operationId": "disableEmailInbox",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "summary": "Turn an email inbox off",
         "description": "Human administrators only. Mail to its address bounces from now on; tickets it created are kept.",
         "tags": [

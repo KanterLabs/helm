@@ -13,7 +13,7 @@ import { applyIssueRouteFilters, loadIssues } from '../issues';
 import { loadMyWork } from '../myWork';
 import { loadProjectReleases, loadReleasesPage } from '../releases/load';
 import { loadRoadmap } from '../roadmap';
-import { getProjectSlugFromLocation, getTaskRouteFromLocation, isTaskLocation, navigate } from '../routing';
+import { getProjectSlugFromLocation, getTaskRouteFromLocation, isTaskLocation, navigate, setView } from '../routing';
 import { applySearchRouteFilters, loadSearch } from '../search';
 import { board } from '../state/board.svelte';
 import { dialogs } from '../state/dialogs.svelte';
@@ -301,6 +301,15 @@ export async function openNotification(notification: Notification): Promise<void
   const project = workspace.projects.find((item) => item.id === projectId);
   if (!project) {
     toast('error', 'The project for this notification is no longer available.');
+    return;
+  }
+  if (notification.event_type === 'work.requested') {
+    // Land on the decision, not a generic drawer. The queue re-reads the card
+    // with the current session, so a revoked member sees nothing private.
+    myWork.panel = 'review';
+    myWork.reviewProject = '';
+    myWork.reviewFocus = taskId;
+    if (await setView('my-work', false)) navigate(`/my-work?review=${encodeURIComponent(taskId)}`);
     return;
   }
   const knownTask = [...board.tasks, ...myWork.myWorkTasks, ...roadmapData.roadmapLiveTasks, ...issues.issueTasks].find((item) => item.id === taskId);

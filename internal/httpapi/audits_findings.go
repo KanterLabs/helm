@@ -65,8 +65,8 @@ func (s *Server) auditFindings(w http.ResponseWriter, r *http.Request, identity 
 			s.writeStoreError(w, err)
 			return
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			finding, err := s.Store.AppendAuditFinding(r.Context(), auditID, input)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			finding, err := st.AppendAuditFinding(r.Context(), auditID, input)
 			if err != nil {
 				return 0, nil, "", err
 			}
@@ -198,8 +198,8 @@ func (s *Server) auditFinding(w http.ResponseWriter, r *http.Request, identity a
 		s.writeStoreError(w, err)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, err := s.Store.UpdateAuditFindingReview(r.Context(), findingID, input, expectedVersion, identity.Actor.ID)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, err := st.UpdateAuditFindingReview(r.Context(), findingID, input, expectedVersion, identity.Actor.ID)
 		if err != nil {
 			return 0, nil, "", err
 		}

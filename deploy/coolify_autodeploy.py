@@ -7,8 +7,8 @@ deploy/security-tests/test_coolify_autodeploy.py.
 Sequence: exact-target preflight -> stop (keeping images) -> set the immutable
 image digest and source revision -> start -> wait for Coolify to report the
 container healthy (its healthcheck covers /healthz and /readyz). Any failure
-after the stop restores and verifies the previous release; if that also
-fails the service is stopped for operator inspection. The authorization
+after the stop restores and verifies the preflighted recovery image. If that
+also fails the service is stopped for operator inspection. The authorization
 floor must already be activated for this exact lane and service; it is read
 and compared throughout and never written.
 """
@@ -25,6 +25,8 @@ import ssl
 import sys
 import time
 import urllib.parse
+
+from rollback_preflight import IncompatibleWriter, image_floor, image_metadata
 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
@@ -83,6 +85,17 @@ class Config:
             raise DeployError("HELM_DEPLOY_LANE must be beta or production")
         if not IMAGE_RE.fullmatch(self.image) or not SHA_RE.fullmatch(self.sha):
             raise DeployError("image must be an immutable Helm registry digest and revision a full SHA")
+        # A migration may make the preceding image unsafe. Select an explicit
+        # retained pair only from the requested lane, never the other lane.
+        prefix = 'HELM_' + self.lane.upper() + '_RECOVERY_'
+        recovery_image = str(env.get(prefix + 'IMAGE', '')).strip()
+        recovery_sha = str(env.get(prefix + 'SHA', '')).strip()
+        self.recovery = None
+        if recovery_image or recovery_sha:
+            if (not IMAGE_RE.fullmatch(recovery_image) or not SHA_RE.fullmatch(recovery_sha)
+                    or recovery_image == self.image or recovery_sha == self.sha):
+                raise DeployError('recovery requires a distinct immutable Helm image and source revision')
+            self.recovery = {"HELM_IMAGE": recovery_image, "HELM_RELEASE_SHA": recovery_sha}
         if not 1 <= self.poll <= 30 or not 30 <= self.timeout <= 1800:
             raise DeployError("invalid deployment polling bounds")
         return self
@@ -161,6 +174,7 @@ class Deployer:
     def __init__(self, config, transport=None, monotonic=time.monotonic, sleep=time.sleep):
         self.c = config
         self.call = transport or HttpTransport(config)
+        self.image_probe = image_metadata
         self.monotonic, self.sleep = monotonic, sleep
         self.candidate = {"HELM_IMAGE": config.image, "HELM_RELEASE_SHA": config.sha}
         self.evidence = {"lane": config.lane, "service_uuid": config.uuid,
@@ -280,6 +294,19 @@ class Deployer:
             if status != HEALTHY:
                 raise DeployError(f"release is already configured but the service is {status}; not restarting")
             return
+        recovery = self.c.recovery or prior
+        self.evidence.update(recovery_image=recovery["HELM_IMAGE"], recovery_revision=recovery["HELM_RELEASE_SHA"])
+        try:
+            self.evidence["writer_preflight"] = image_floor(prior["HELM_IMAGE"], self.c.image,
+                                                            recovery["HELM_IMAGE"], self.image_probe)
+            # Probing a cold image may take time. Do not switch using stale
+            # coordinates or a changed authorization floor.
+            if self.preflight() != previous:
+                raise DeployError("configured release changed during writer preflight")
+        except (IncompatibleWriter, DeployError) as error:
+            self.evidence.update(status="refused", deployment_error=str(error))
+            self.save()
+            raise DeployError(str(error)) from None
         self.evidence["status"] = "stopping"
         self.save()
         try:
@@ -296,13 +323,13 @@ class Deployer:
             self.save()
         except DeployError as original:
             self.evidence["deployment_error"] = str(original)
-            self.recover(prior)
-            raise DeployError(f"deployment failed ({original}); previous release restored and healthy") from None
+            self.recover(recovery)
+            raise DeployError(f"deployment failed ({original}); compatible recovery release is healthy") from None
 
-    def recover(self, prior):
+    def recover(self, recovery):
         try:
             self.stop()
-            self.activate(prior)
+            self.activate(recovery)
             self.evidence["status"] = "failed-recovery-verified"
             self.save()
         except DeployError as error:

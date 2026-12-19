@@ -14,13 +14,13 @@ func notificationStringValue(value *string) string {
 }
 
 func defaultNotificationPreferences(actorID string) NotificationPreferences {
-	return NotificationPreferences{ActorID: actorID, Assignments: true, Mentions: true, Blockers: true, StateChanges: true}
+	return NotificationPreferences{ActorID: actorID, Assignments: true, Mentions: true, Blockers: true, StateChanges: true, WorkRequests: true}
 }
 
 func notificationPreferencesFromRow(scanner interface{ Scan(...any) error }) (NotificationPreferences, error) {
 	var preferences NotificationPreferences
 	var assignments, mentions, blockers, stateChanges int
-	if err := scanner.Scan(&preferences.ActorID, &assignments, &mentions, &blockers, &stateChanges, &preferences.UpdatedAt); err != nil {
+	if err := scanner.Scan(&preferences.ActorID, &assignments, &mentions, &blockers, &stateChanges, &preferences.WorkRequests, &preferences.UpdatedAt); err != nil {
 		return NotificationPreferences{}, err
 	}
 	preferences.Assignments = boolValue(assignments)
@@ -34,7 +34,7 @@ func (s *Store) GetNotificationPreferences(ctx context.Context, actorID string) 
 	if _, err := s.GetActor(ctx, actorID); err != nil {
 		return NotificationPreferences{}, err
 	}
-	row := s.DB.QueryRowContext(ctx, `SELECT actor_id, assignments, mentions, blockers, state_changes, updated_at FROM notification_preferences WHERE actor_id=?`, actorID)
+	row := s.sql().QueryRowContext(ctx, `SELECT actor_id, assignments, mentions, blockers, state_changes, work_requests, updated_at FROM notification_preferences WHERE actor_id=?`, actorID)
 	preferences, err := notificationPreferencesFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return defaultNotificationPreferences(actorID), nil
@@ -62,8 +62,11 @@ func (s *Store) UpdateNotificationPreferences(ctx context.Context, actorID strin
 	if input.StateChanges != nil {
 		current.StateChanges = *input.StateChanges
 	}
+	if input.WorkRequests != nil {
+		current.WorkRequests = *input.WorkRequests
+	}
 	updated := now()
-	_, err = s.DB.ExecContext(ctx, `INSERT INTO notification_preferences(actor_id, assignments, mentions, blockers, state_changes, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(actor_id) DO UPDATE SET assignments=excluded.assignments, mentions=excluded.mentions, blockers=excluded.blockers, state_changes=excluded.state_changes, updated_at=excluded.updated_at`, actorID, boolInt(current.Assignments), boolInt(current.Mentions), boolInt(current.Blockers), boolInt(current.StateChanges), updated)
+	_, err = s.sql().ExecContext(ctx, `INSERT INTO notification_preferences(actor_id, assignments, mentions, blockers, state_changes, work_requests, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(actor_id) DO UPDATE SET assignments=excluded.assignments, mentions=excluded.mentions, blockers=excluded.blockers, state_changes=excluded.state_changes,work_requests=excluded.work_requests, updated_at=excluded.updated_at`, actorID, boolInt(current.Assignments), boolInt(current.Mentions), boolInt(current.Blockers), boolInt(current.StateChanges), boolInt(current.WorkRequests), updated)
 	if err != nil {
 		return NotificationPreferences{}, err
 	}

@@ -178,7 +178,7 @@ func attachProjectMemberships(ctx context.Context, tx *sql.Tx, actorID string, r
 func (s *Store) enrichWorkspaceMembership(ctx context.Context, actor *Actor) error {
 	actor.ProjectIDs = make([]string, 0)
 	var role string
-	err := s.DB.QueryRowContext(ctx, `SELECT role FROM workspace_memberships WHERE actor_id=?`, actor.ID).Scan(&role)
+	err := s.sql().QueryRowContext(ctx, `SELECT role FROM workspace_memberships WHERE actor_id=?`, actor.ID).Scan(&role)
 	if errors.Is(err, sql.ErrNoRows) {
 		if actor.Kind == "human" {
 			actor.Admin = false
@@ -191,7 +191,7 @@ func (s *Store) enrichWorkspaceMembership(ctx context.Context, actor *Actor) err
 	}
 	actor.WorkspaceRole = role
 	actor.Admin = IsWorkspaceAdminRole(role)
-	rows, err := s.DB.QueryContext(ctx, `SELECT project_id FROM project_memberships WHERE actor_id=? ORDER BY project_id`, actor.ID)
+	rows, err := s.sql().QueryContext(ctx, `SELECT project_id FROM project_memberships WHERE actor_id=? ORDER BY project_id`, actor.ID)
 	if err != nil {
 		return err
 	}
@@ -223,7 +223,7 @@ func (s *Store) GetMember(ctx context.Context, actorID string) (Member, error) {
 	}
 	member := Member{Actor: actor}
 	var lastSeen sql.NullString
-	if err := s.DB.QueryRowContext(ctx, `SELECT MAX(last_seen_at) FROM sessions WHERE actor_id=?`, actorID).Scan(&lastSeen); err != nil {
+	if err := s.sql().QueryRowContext(ctx, `SELECT MAX(last_seen_at) FROM sessions WHERE actor_id=?`, actorID).Scan(&lastSeen); err != nil {
 		return Member{}, err
 	}
 	member.LastSeenAt = nullableString(lastSeen)
@@ -248,7 +248,7 @@ func (s *Store) ListMembers(ctx context.Context, limit, offset int, includeDisab
 	for _, actor := range actors {
 		member := Member{Actor: actor}
 		var lastSeen sql.NullString
-		if err := s.DB.QueryRowContext(ctx, `SELECT MAX(last_seen_at) FROM sessions WHERE actor_id=?`, actor.ID).Scan(&lastSeen); err != nil {
+		if err := s.sql().QueryRowContext(ctx, `SELECT MAX(last_seen_at) FROM sessions WHERE actor_id=?`, actor.ID).Scan(&lastSeen); err != nil {
 			return nil, false, err
 		}
 		member.LastSeenAt = nullableString(lastSeen)

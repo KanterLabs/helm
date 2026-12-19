@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { columns, evidence, gate, headers, json, origin, project, suffix, taskModal, tasks, type Project, type Task } from './creation-safety-helpers';
+import { columns, evidence, gate, json, project, suffix, taskModal, tasks, type Project } from './creation-safety-helpers';
+import { recoverTicketDraft } from './ticket-creation-recovery';
 
 // Fault injection must reach the browser; service-worker coverage lives in the PWA suite.
 test.use({ serviceWorkers: 'block' });
@@ -143,6 +144,37 @@ test.describe('creation safety', () => {
     expect(saved).toHaveLength(1);
     expect((await tasks(request, other)).filter((item) => item.title === title)).toHaveLength(0);
     await evidence(page, info, 'reconciled-original-operation', { attempts: attempts.map(({ payload }) => ({ payload })), sameKey: attempts[0].key === attempts[1].key, intended: saved, other: [] });
+  });
+
+  test('recovers an unconfirmed ticket while preserving the next draft', recoverTicketDraft);
+
+  test('stops retries and keeps a draft editable when storage is full', async ({ page, request }, info) => {
+    const intended = await project(request);
+    await page.goto(`/p/${intended.slug}`);
+    const modal = await taskModal(page);
+    const title = `Capacity draft ${suffix()}`;
+    const input = modal.getByLabel('Task title', { exact: true });
+    await input.fill(title);
+    let posts = 0;
+    await page.route(`**/api/v1/projects/${intended.id}/tasks`, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      posts += 1;
+      if (posts === 1) return route.fulfill({ status: 507, json: { error: { code: 'storage_full', message: 'Storage is full. Ask the operator to restore capacity.' } } });
+      await route.fulfill({ response: await route.fetch() });
+    });
+    await modal.getByRole('button', { name: 'Create task', exact: true }).click();
+    await expect(modal.getByRole('alert')).toContainText(/storage is full/i);
+    await expect(input).toBeEnabled();
+    await expect(input).toHaveValue(title);
+    expect(posts).toBe(1);
+    expect(await tasks(request, intended)).toHaveLength(0);
+    await evidence(page, info, 'storage-full-draft', { posts, draftRetained: true });
+    await input.fill(title + ' revised');
+    await modal.getByRole('button', { name: 'Create task', exact: true }).click();
+    await expect(modal).toBeHidden();
+    await page.reload();
+    expect((await tasks(request, intended)).filter(item => item.title === title + ' revised')).toHaveLength(1);
+    expect(posts).toBe(2);
   });
 
   test('preserves an editable draft after a confirmed validation failure', async ({ page, request }, info) => {

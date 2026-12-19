@@ -42,6 +42,21 @@ def _uses_agent_admission(client: Client, *, required: bool = False) -> bool:
     return False
 
 
+def _priority_intent(client: Client, args: argparse.Namespace) -> str:
+    reason = getattr(args, "priority_reason", None)
+    if reason is None:
+        return ""
+    reason = reason.strip()
+    if not 1 <= len(reason) <= 1000:
+        raise HelmError("--priority-reason must contain 1 to 1000 characters")
+    if getattr(args, "priority", "urgent") != "urgent":
+        raise HelmError("--priority-reason requires an urgent start or urgent Backlog entry")
+    if not client.supports("agent_priority_v2") or not client.agent_work_admission():
+        raise HelmError("This server cannot record an urgent priority reason. No work was started",
+                        error_code="priority_unavailable")
+    return reason
+
+
 def _admission_project_path(project_id: str) -> str:
     return f"/projects/{quote(project_id, safe='')}/agent-work"
 
@@ -75,6 +90,10 @@ def _admission_intent(
 
 
 def _existing_admission_intent(task: dict[str, Any]) -> tuple[str, str]:
+    status = task.get("work_status") or {}
+    pending = status.get("request") or {}
+    if status.get("reason") == "continuation" and pending.get("kind") == "continuation":
+        return _admission_text(pending.get("next_action")), _admission_text(pending.get("finish_condition"))
     next_action = _admission_text(task.get("next_action"))
     finish_condition = _admission_text(task.get("finish_condition"))
     checklist = task.get("checklist") or []
@@ -108,6 +127,8 @@ def _admit_agent_work(
     session_id = _agent_session_id(required=True)
     path = _admission_project_path(project_id) + "/admit"
     body = {**target, **intent, "session_id": session_id, "lease_seconds": args.lease_seconds}
+    if reason := getattr(args, "priority_reason", None):
+        body["priority_reason"] = reason
     # An operation identifies the request even if the caller supplies
     # different intent on a retry. Let the server reject that mismatch.
     key = _derived_uuid4("\0".join(("agent-work/admit", session_id, args.operation_id)))
@@ -120,7 +141,7 @@ def _admit_agent_work(
     try:
         return _finish_agent_admission(
             client, _admission_data(receipt), args.operation_id, project_id, path,
-            session_id, action="started" if "title" in target else "resumed",
+            session_id, action="started" if "title" in target else "resumed", lease_seconds=args.lease_seconds,
         )
     except HelmError as exc:
         raise _admission_retry_error(exc, args.operation_id) from exc
@@ -135,7 +156,7 @@ def _admission_retry_error(exc: HelmError, operation_id: str) -> HelmError:
 
 def _finish_agent_admission(
     client: Client, admitted: dict[str, Any], operation_id: str, project_id: str,
-    path: str, session_id: str, *, action: str,
+    path: str, session_id: str, *, action: str, lease_seconds: int = 1800,
 ) -> dict[str, Any]:
     task = admitted.get("task")
     identity = _task_identity(task, project_id)
@@ -153,7 +174,7 @@ def _finish_agent_admission(
     # before persisting it and before returning authorization to work.
     current_path = path + "?" + urlencode({"session_id": session_id})
     live_task = _current_agent_task(client, current_path, identity, session_id, fence)
-    _save_agent_fence(client.config, session_id, live_task, fence)
+    _save_agent_fence(client.config, session_id, live_task, fence, lease_seconds)
 
     warnings = []
     try:
@@ -210,8 +231,26 @@ def cmd_select_next(client: Client, args: argparse.Namespace) -> dict[str, Any]:
     if not isinstance(tasks, list) or any(not isinstance(task, dict) or not _admission_text(task.get("key")) for task in tasks):
         raise HelmError("Helm returned an unexpected eligible task list")
     result = {"task": tasks[0] if tasks else None}
+    count, limit = project.get("active_task_count"), project.get("active_task_limit")
+    if type(count) is int and type(limit) is int:
+        result["capacity"] = _capacity_summary(count, limit)
+    if tasks:
+        result["alternatives"] = tasks[1:10]
     if reason := _admission_text(data.get("reason")):
         result["reason"] = reason
     elif not tasks:
         result["reason"] = "no_eligible_task"
     return result
+
+def _capacity_summary(count: int, limit: int) -> dict[str, Any]:
+    summary = {
+        "active_count": count, "limit": limit,
+        "free_slots": max(0, limit - count),
+        "exits_needed": max(0, count + 1 - limit),
+    }
+    if count >= limit:
+        summary["next_action"] = (
+            "Inspect eligible Active tasks and resume matching work. "
+            "Capture unrelated work in Backlog until a slot is available."
+        )
+    return summary

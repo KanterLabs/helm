@@ -12,7 +12,7 @@ import (
 const actorSelect = `SELECT id, kind, name, email, admin, disabled_at, created_at, updated_at, description FROM actors`
 
 func (s *Store) GetActor(ctx context.Context, id string) (Actor, error) {
-	row := s.DB.QueryRowContext(ctx, actorSelect+` WHERE id = ?`, id)
+	row := s.sql().QueryRowContext(ctx, actorSelect+` WHERE id = ?`, id)
 	a, err := actorFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Actor{}, notFound("actor not found")
@@ -24,7 +24,7 @@ func (s *Store) GetActor(ctx context.Context, id string) (Actor, error) {
 }
 
 func (s *Store) FindActorByEmail(ctx context.Context, email string) (Actor, error) {
-	row := s.DB.QueryRowContext(ctx, actorSelect+` WHERE lower(email) = lower(?)`, strings.TrimSpace(email))
+	row := s.sql().QueryRowContext(ctx, actorSelect+` WHERE lower(email) = lower(?)`, strings.TrimSpace(email))
 	a, err := actorFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Actor{}, ErrNotFound
@@ -37,7 +37,7 @@ func (s *Store) FindActorByEmail(ctx context.Context, email string) (Actor, erro
 
 func (s *Store) CountHumanActors(ctx context.Context) (int, error) {
 	var count int
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(1) FROM actors WHERE kind = 'human' AND id <> 'actor-disabled-mode'`).Scan(&count)
+	err := s.sql().QueryRowContext(ctx, `SELECT COUNT(1) FROM actors WHERE kind = 'human' AND id <> 'actor-disabled-mode'`).Scan(&count)
 	return count, err
 }
 
@@ -63,7 +63,7 @@ func (s *Store) CreateActor(ctx context.Context, actor Actor, passwordHash strin
 		return Actor{}, invalid("description must be 10000 characters or fewer", nil)
 	}
 	created := now()
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO actors(id, kind, name, email, password_hash, admin, disabled_at, created_at, updated_at, description) VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?)`, actor.ID, actor.Kind, name, strings.TrimSpace(actor.EmailValue()), passwordHash, boolInt(actor.Admin), actor.DisabledValue(), created, created, description)
+	_, err := s.sql().ExecContext(ctx, `INSERT INTO actors(id, kind, name, email, password_hash, admin, disabled_at, created_at, updated_at, description) VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?)`, actor.ID, actor.Kind, name, strings.TrimSpace(actor.EmailValue()), passwordHash, boolInt(actor.Admin), actor.DisabledValue(), created, created, description)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return Actor{}, &Error{Kind: ErrAlreadyExists, Message: "actor email already exists"}
@@ -232,7 +232,7 @@ func (s *Store) enrichActor(ctx context.Context, actor *Actor) error {
 	if actor.Kind == "human" {
 		return s.enrichWorkspaceMembership(ctx, actor)
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT project_id FROM actor_projects WHERE actor_id=? ORDER BY project_id`, actor.ID)
+	rows, err := s.sql().QueryContext(ctx, `SELECT project_id FROM actor_projects WHERE actor_id=? ORDER BY project_id`, actor.ID)
 	if err != nil {
 		return err
 	}
@@ -262,7 +262,7 @@ func (s *Store) ListActors(ctx context.Context, kind string, limit, offset int) 
 	}
 	query += ` ORDER BY lower(name), id LIMIT ? OFFSET ?`
 	args = append(args, limit, offset)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +325,7 @@ func (s *Store) ListActorsPage(ctx context.Context, kind string, limit, offset i
 	}
 	query += ` ORDER BY lower(name), id LIMIT ? OFFSET ?`
 	args = append(args, limit+1, offset)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -364,13 +364,13 @@ func (s *Store) ListActorsPage(ctx context.Context, kind string, limit, offset i
 }
 
 func (s *Store) SetPassword(ctx context.Context, actorID, passwordHash string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE actors SET password_hash = ?, updated_at = ? WHERE id = ?`, passwordHash, now(), actorID)
+	_, err := s.sql().ExecContext(ctx, `UPDATE actors SET password_hash = ?, updated_at = ? WHERE id = ?`, passwordHash, now(), actorID)
 	return err
 }
 
 func (s *Store) GetPasswordHash(ctx context.Context, email string) (Actor, string, error) {
 	var hash sql.NullString
-	row := s.DB.QueryRowContext(ctx, `SELECT id, kind, name, email, admin, disabled_at, created_at, updated_at, description, password_hash FROM actors WHERE lower(email) = lower(?)`, strings.TrimSpace(email))
+	row := s.sql().QueryRowContext(ctx, `SELECT id, kind, name, email, admin, disabled_at, created_at, updated_at, description, password_hash FROM actors WHERE lower(email) = lower(?)`, strings.TrimSpace(email))
 	var actor Actor
 	var actorEmail, disabled sql.NullString
 	var admin int

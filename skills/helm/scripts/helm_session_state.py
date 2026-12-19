@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import argparse
 import hashlib
 import json
@@ -22,10 +24,72 @@ import helm_session
 
 
 
+_active_config = ContextVar("helm_active_config", default=None)
+
+
+def _profile_store(config: Config, identifier: str) -> helm_session.StateStore:
+    """Keep each actor and installation's hook recovery data independent."""
+    session_id = _agent_session_id(fallback=helm_session.session_key(identifier))
+    directory = helm_session.default_state_dir() / "profiles" / _admission_state_path(config, session_id).stem
+    store = helm_session.StateStore(identifier, directory=directory)
+    # Legacy state lacks an origin. Only adopt it when the private admission
+    # for this exact profile, runtime and task proves its provenance offline.
+    legacy = helm_session.StateStore(identifier)
+    if not store.path.exists() and legacy.path.exists():
+        old = legacy.load()
+        if old and _read_agent_fence(config, session_id, old.task_id):
+            store.save(old)
+            legacy.clear_matching(task_id=old.task_id, operation_id=old.operation_id)
+    return store
+
+
+@contextmanager
+def _session_operation(config: Config, session_id: str):
+    """Serialize read/version/write with renewal. The state lock stays separate."""
+    if not session_id:
+        yield
+        return
+    path = _admission_state_path(config, session_id).with_suffix(".execution.lock")
+    try:
+        helm_session._check_directory(path.parent, create=True)
+        with helm_session._locked(path):
+            yield
+    except helm_session.SessionStateError as exc:
+        raise HelmError("Cannot lock the private Helm session. Check owner-only state storage and retry",
+                        error_code="admission_state_unavailable") from exc
+
+
+@contextmanager
+def _command_session(config: Config, command: str):
+    token = _active_config.set(config)
+    try:
+        if command in {
+            "progress", "complete", "block", "renew", "release", "unclaim", "heartbeat", "resume", "start",
+            "comment", "notes", "agent-notes", "attachments", "dependencies", "dependency", "dependency-add",
+            "dependency-remove", "bug", "bugs", "bug-resolve", "bug-triage", "bug-duplicate", "bug-reopen",
+        }:
+            session = _agent_session_id()
+            # On a first admission, the server's one-live-admission check is
+            # authoritative. Preserve recovery of a committed POST if the
+            # local state directory proves unwritable afterwards.
+            if command in {"start", "resume"} and not _admission_state_path(config, session).is_file():
+                session = ""
+            with _session_operation(config, session):
+                yield
+        else:
+            yield
+    finally:
+        _active_config.reset(token)
+
+
 def _session_store() -> helm_session.StateStore | None:
     """Return the current session store, or ``None`` when no ID is exposed."""
 
     try:
+        config = _active_config.get()
+        identifier = helm_session.session_identifier()
+        if config and identifier:
+            return _profile_store(config, identifier)
         return helm_session.StateStore.from_env()
     except helm_session.SessionStateError as exc:
         _state_warning(exc)
@@ -145,5 +209,3 @@ def _clear_matching_session(task: Any, operation_id: str | None = None) -> None:
         store.clear_matching(task_id=task["id"], operation_id=operation_id)
     except helm_session.SessionStateError as exc:
         _state_warning(exc)
-
-

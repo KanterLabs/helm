@@ -1,0 +1,145 @@
+components:
+  schemas:
+    WorkHandoffInput:
+      type: object
+      required: [operation_id, state, summary, intent]
+      properties:
+        operation_id:
+          type: string
+          maxLength: 128
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.:/-]*$
+        state:
+          const: handoff
+        intent:
+          type: string
+          enum: [review, continuation]
+        reviewer_id:
+          $ref: "#/components/schemas/Identifier"
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        phase:
+          type: string
+          maxLength: 120
+        next_action:
+          type: string
+          maxLength: 1000
+        finish_condition:
+          type: string
+          maxLength: 1000
+        checkpoint_refs:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            maxLength: 128
+        checkpoint_completed:
+          type: integer
+          minimum: 0
+          maximum: 100
+        checkpoint_total:
+          type: integer
+          minimum: 1
+          maximum: 100
+        attachment_ids:
+          $ref: "#/components/schemas/TaskAttachmentIDs"
+      additionalProperties: false
+    WorkReviewInput:
+      type: object
+      required: [action]
+      properties:
+        request_id:
+          $ref: "#/components/schemas/Identifier"
+        action:
+          type: string
+          enum: [accept, changes, answer, ready, backlog, continue, cancel, recover, convert_review, convert_continuation]
+        reason:
+          type: string
+          description: Required feedback or answer except for acceptance or a move to Ready or Backlog.
+        claim_generation:
+          type: string
+          description: Public generation from work_status. Required for administrator recovery and conversions.
+        resolution:
+          type: string
+          description: Use a standard bug resolution when accepting a bug.
+        resolution_notes:
+          type: string
+        duplicate_of:
+          type: string
+      additionalProperties: false
+    WorkRequest:
+      type: object
+      required: [id, kind, originator_id, summary, next_action, finish_condition, submitted_version, created_at, recipient_count]
+      properties:
+        id:
+          $ref: "#/components/schemas/Identifier"
+        kind:
+          type: string
+          enum: [review, waiting, continuation]
+        originator_id:
+          $ref: "#/components/schemas/Identifier"
+        reviewer_id:
+          $ref: "#/components/schemas/Identifier"
+        summary:
+          type: string
+        next_action:
+          type: string
+        finish_condition:
+          type: string
+        submitted_version:
+          type: integer
+        history_id:
+          $ref: "#/components/schemas/Identifier"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        recipient_count:
+          type: integer
+          description: Zero means the project queue is the only route to the request.
+        fanout_limited:
+          type: boolean
+      additionalProperties: false
+    WorkStatus:
+      type: object
+      required: [reason, server_time, actions, facts]
+      properties:
+        reason:
+          type: string
+          enum: [working, verifying, review, waiting, continuation, blocked, expired, quiet, unclaimed, assigned, completed, legacy_handoff, idle]
+        server_time:
+          $ref: "#/components/schemas/Timestamp"
+        actions:
+          type: array
+          items:
+            type: string
+        facts:
+          type: array
+          items:
+            type: string
+        deadline:
+          type: string
+        responsible_actor_id:
+          $ref: "#/components/schemas/Identifier"
+        claim_generation:
+          type: string
+        request:
+          $ref: "#/components/schemas/WorkRequest"
+        last_decision:
+          type: object
+          description: Most recent decision. For administrator recovery and conversion, request_id is the public claim generation on which the administrator acted.
+          properties:
+            request_id:
+              type: string
+            actor_id:
+              type: string
+            actor_name:
+              type: string
+            action:
+              type: string
+            reason:
+              type: string
+            at:
+              $ref: "#/components/schemas/Timestamp"
+          additionalProperties: false
+      additionalProperties: false

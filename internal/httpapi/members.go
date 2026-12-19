@@ -68,8 +68,8 @@ func (s *Server) members(w http.ResponseWriter, r *http.Request, identity auth.I
 		projects = &payload.ProjectIDs
 	}
 	input := store.MemberUpdate{Name: payload.Name, Description: payload.Description, Role: payload.Role, ProjectIDs: projects, Disabled: payload.Disabled}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		member, err := s.Store.UpdateMember(r.Context(), actorID, input, identity.Actor.ID)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		member, err := st.UpdateMember(r.Context(), actorID, input, identity.Actor.ID)
 		if err != nil {
 			return 0, nil, "", err
 		}
@@ -184,8 +184,8 @@ func (s *Server) membersCollection(w http.ResponseWriter, r *http.Request, ident
 		role = *payload.Role
 	}
 	email := strings.TrimSpace(*payload.Email)
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		member, err := s.Store.CreateMember(r.Context(), store.Actor{Kind: "human", Name: name, Description: description, Email: &email}, role, payload.ProjectIDs, passwordHash, identity.Actor.ID)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		member, err := st.CreateMember(r.Context(), store.Actor{Kind: "human", Name: name, Description: description, Email: &email}, role, payload.ProjectIDs, passwordHash, identity.Actor.ID)
 		if err != nil {
 			return 0, nil, "", err
 		}

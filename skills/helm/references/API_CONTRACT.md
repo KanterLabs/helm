@@ -94,6 +94,21 @@ Both commands resolve the task first, then send the exact current `If-Match`
 version and one UUIDv4 idempotency key to the corresponding lease endpoint.
 Only the current claim owner may renew or release an active lease.
 
+Interactive `start` and `resume` use 1,800 seconds by default. The admission
+fence is required for a bound session. `POST /tasks/{task}/heartbeat` updates
+liveness only. A verified interactive renewal is a separate versioned write.
+
+Discovery on `GET /api/v1` distinguishes atomic admission
+(`agent_work_admission`), review submission (`agent_workflow_v2`), urgent
+selection (`agent_priority_v2`) and safe create replay (`atomic_task_creation`).
+Treat absent capabilities as unavailable. On a capable server, `progress
+--state handoff` sends `POST /tasks/{task}/handoff` with an idempotency key,
+the exact task version, the bound session and fence where applicable, and the
+progress body plus `intent` of `review` or `continuation`. The response is the
+task after transfer. `work_status` describes the current reason, server time,
+permitted actions and any open request. Older servers use ordinary progress
+and a separate explicit release. See [agent admission](agent-admission.md).
+
 ## Read commands
 
 ```sh
@@ -195,7 +210,7 @@ The work queue response has this shape (the client preserves all API fields):
 Queue data contains direct release members plus transitive same-project
 prerequisites, including dependency-free tasks. Dispositions are
 `completed`, `owned`, `claimable`, `dependency_blocked`, `manually_blocked`,
-`claimed_elsewhere`, and `cross_release_conflict`. The queue never mutates a
+`claimed_elsewhere`, `cross_release_conflict`, and `unavailable` with its admission reason. The queue never mutates a
 task. Owned work sorts first, followed by claimable work in dependency order.
 The client can follow pages with `--all`; every page remains bounded by
 `--limit` (1–200).
@@ -254,7 +269,7 @@ project write fallbacks). The useful routes are:
 - `POST /notifications/read` with either `{ "all": true }` or up to 200 unique
   IDs to mark visible items read;
 - `GET|PATCH /notification-preferences` for `assignments`, `mentions`,
-  `blockers`, and `state_changes` (all default enabled); and
+  `blockers`, `state_changes` and, on supporting servers, `work_requests` (enabled by default)
 - `GET|POST /projects/{project}/watch`, `GET|POST /tasks/{task}/watch`, plus
   `GET /watches` and `GET|DELETE /watches/{watch}` for owned watches; generic
   `POST /watches` accepts exactly one `project_id` or `task_id`.

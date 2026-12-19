@@ -104,7 +104,7 @@ func (s *Store) readTaskActivitySignalRows(ctx context.Context, ids []string) (m
 		query := `SELECT task_id, status, last_meaningful_at, source, not_after, reason, classification_version
 			FROM task_activity_signal WHERE task_id IN (?` + strings.Repeat(",?", len(chunk)-1) + `)`
 		s.observe(query, args)
-		rows, err := s.DB.QueryContext(ctx, query, args...)
+		rows, err := s.sql().QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, err
 		}

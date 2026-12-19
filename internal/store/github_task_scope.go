@@ -18,7 +18,7 @@ func (s *Store) GithubTaskProjects(ctx context.Context, ids []string) (map[strin
 	for i, id := range ids {
 		args[i] = id
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,project_id FROM tasks WHERE deleted_at IS NULL AND id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)`, args...)
+	rows, err := s.sql().QueryContext(ctx, `SELECT id,project_id FROM tasks WHERE deleted_at IS NULL AND id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)`, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -197,6 +197,12 @@ jobs:
           HELM_DEPLOY_LANE: ${{ gitea.ref == 'refs/heads/main' && 'production' || 'beta' }}
           HELM_IMAGE: ${{ steps.publish.outputs.image }}
           HELM_RELEASE_SHA: ${{ gitea.sha }}
+          # Optional retained, tested recovery pair for each lane. A schema
+          # transition may make the preceding image ineligible for recovery.
+          HELM_BETA_RECOVERY_IMAGE: ${{ vars.HELM_BETA_RECOVERY_IMAGE }}
+          HELM_BETA_RECOVERY_SHA: ${{ vars.HELM_BETA_RECOVERY_SHA }}
+          HELM_PRODUCTION_RECOVERY_IMAGE: ${{ vars.HELM_PRODUCTION_RECOVERY_IMAGE }}
+          HELM_PRODUCTION_RECOVERY_SHA: ${{ vars.HELM_PRODUCTION_RECOVERY_SHA }}
           HELM_DEPLOY_EVIDENCE: ${{ runner.temp }}/helm-deploy/deployment.json
         run: python3 deploy/coolify_autodeploy.py
       - name: Upload deployment evidence

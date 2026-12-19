@@ -89,6 +89,14 @@ after a release and inspect the `verified.json` artifacts. These backups have
 no automatic deletion policy; monitor disk usage and archive them separately.
 Retain copies off the application host for host-loss recovery.
 
+Deploy the matching `backup.py` on the app host before taking the pre-upgrade
+snapshot. It omits the four temporary command links that Codex regenerates
+under its per-user `tmp/arg0` directories. It preserves regular files and
+refuses other links or special files. Older snapshots can have a valid
+checksum and still contain links that strict restore rejects. Run
+`restore_attachments.py` against a fresh isolated directory to verify
+recoverability. Keep the original snapshots and the restore checks intact.
+
 Connected GitHub features are retired; only offline GitHub/Gitea PR URL links
 remain, without credentials. Preserve historical data, remove
 its runtime settings/credentials, and keep retained private source evidence
@@ -100,6 +108,10 @@ on pve-homelab in `/var/lib/vz/retirements/coolify-legacy-20261019/`.
 They are historical recovery material, not current replicas.
 **Do not restart old Helm writers against those archived datasets.**
 Normal rollback changes the Coolify image only and keeps current data.
+Before a migration, [qualify a recovery writer](../../docs/WRITE_RECOVERY.md#choosing-a-safe-rollback-writer)
+for the highest schema the deployment can install. Both Coolify controllers
+check image metadata before stopping service. The first 045 to 048 transition
+requires a recovery image with all three new capabilities.
 Historical readiness results do not make schema35/40 binaries eligible after041:
 they can ignore human grants and re-elevate configured email. Retain every
 historical image/backup while excluding incompatible binaries from supported

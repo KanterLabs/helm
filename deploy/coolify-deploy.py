@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 
 from deployment_transition import transition
+from rollback_preflight import image_metadata
 from rollback_policy import Acceptance, FLOOR_KEY, IMAGE_RE, SHA_RE, PolicyError
 from stop_witness import StopWitness
 
@@ -81,6 +82,7 @@ class Deployer:
         self.witness = StopWitness(required("HELM_STOP_OBSERVER"),
                                    required("HELM_STOP_OBSERVER_SHA256"), target)
         self.observe_transport = self.witness.transport
+        self.image_probe = image_metadata
 
     def request(self, method, path, body=None, *, route=False):
         headers = {"Accept": "application/json", "User-Agent": "helm-coolify-deployer/1"}

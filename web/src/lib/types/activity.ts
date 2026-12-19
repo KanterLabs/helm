@@ -85,6 +85,8 @@ export interface NotificationPreferences {
   mentions: boolean;
   blockers: boolean;
   state_changes: boolean;
+  /** Review, question and continuation requests; absent on older servers. */
+  work_requests?: boolean;
   updated_at: string;
 }
 

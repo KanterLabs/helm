@@ -32,13 +32,18 @@ type requestMetricValue struct {
 // strings as labels.  A restart resets counters, while the persistent
 // database remains the source of truth for application state.
 type metricsRegistry struct {
-	mu sync.Mutex
+	mu          sync.Mutex
+	tableCache  tableSampleCache
+	renewals    map[string]uint64
+	claimLosses uint64
 
 	requests                    map[requestMetricKey]*requestMetricValue
 	httpErrors                  map[requestMetricKey]uint64
 	authFailures                map[string]uint64
 	rateLimit                   map[string]uint64
 	agentMutations              map[string]uint64
+	idempotency                 map[string]uint64
+	storageFailures             map[string]uint64
 	projectIntelligence         map[string]uint64
 	projectIntelligenceDuration map[string]float64
 	readiness                   map[readinessMetricKey]uint64
@@ -60,6 +65,9 @@ func newMetricsRegistry() *metricsRegistry {
 		authFailures:                make(map[string]uint64),
 		rateLimit:                   make(map[string]uint64),
 		agentMutations:              make(map[string]uint64),
+		idempotency:                 make(map[string]uint64),
+		storageFailures:             make(map[string]uint64),
+		renewals:                    make(map[string]uint64),
 		projectIntelligence:         make(map[string]uint64),
 		projectIntelligenceDuration: make(map[string]float64),
 		readiness:                   make(map[readinessMetricKey]uint64),
@@ -80,6 +88,15 @@ func (m *metricsRegistry) recordRequest(method, rawPath string, status int, dura
 	key := requestMetricKey{method: safeMetricMethod(method), route: metricRoute(rawPath), status: status}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if key.method == http.MethodPost && key.route == "/api/v1/tasks/:task/renew" {
+		outcome := "rejected"
+		if status >= 500 {
+			outcome = "failed"
+		} else if status >= 200 && status < 300 {
+			outcome = "succeeded"
+		}
+		m.renewals[outcome]++
+	}
 	value := m.requests[key]
 	if value == nil {
 		value = &requestMetricValue{}
@@ -125,6 +142,34 @@ func (m *metricsRegistry) recordAgentMutation(outcome string) {
 	outcome = safeMetricLabel(outcome, "unknown")
 	m.mu.Lock()
 	m.agentMutations[outcome]++
+	m.mu.Unlock()
+}
+
+func (m *metricsRegistry) recordIdempotency(outcome string) {
+	if m == nil {
+		return
+	}
+	switch outcome {
+	case "committed", "replayed", "mismatch", "failed", "receipt_failed":
+	default:
+		outcome = "failed"
+	}
+	m.mu.Lock()
+	m.idempotency[outcome]++
+	m.mu.Unlock()
+}
+
+func (m *metricsRegistry) recordStorageFailure(reason string) {
+	if m == nil {
+		return
+	}
+	switch reason {
+	case "busy", "full", "unavailable":
+	default:
+		reason = "unknown"
+	}
+	m.mu.Lock()
+	m.storageFailures[reason]++
 	m.mu.Unlock()
 }
 
@@ -218,6 +263,11 @@ func (m *metricsRegistry) render(database databaseMetricSnapshot, revision strin
 
 	writeStringCounter(&output, "helm_auth_failures_total", "Authentication failures by bounded reason.", "reason", m.authFailures)
 	writeStringCounter(&output, "helm_rate_limit_failures_total", "Rate-limit rejections by bounded scope.", "scope", m.rateLimit)
+	writeStringCounter(&output, "helm_idempotency_total", "Keyed write outcomes.", "outcome", m.idempotency)
+	writeStringCounter(&output, "helm_claim_renewals_total", "Claim renewal HTTP responses including replays.", "outcome", m.renewals)
+	output.WriteString("# HELP helm_claim_losses_total Writes refused for an inactive claim or superseded session.\n# TYPE helm_claim_losses_total counter\n")
+	fmt.Fprintf(&output, "helm_claim_losses_total %d\n", m.claimLosses)
+	writeStringCounter(&output, "helm_storage_failures_total", "SQLite storage failures.", "reason", m.storageFailures)
 	writeStringCounter(&output, "helm_agent_mutations_total", "Agent mutation pressure by bounded outcome.", "outcome", m.agentMutations)
 	writeStringCounter(&output, "helm_project_intelligence_runs_total", "Manually requested Luna project-intelligence runs by bounded outcome.", "outcome", m.projectIntelligence)
 	output.WriteString("# HELP helm_project_intelligence_duration_seconds Duration of manually requested Luna project-intelligence runs.\n")
@@ -287,6 +337,7 @@ func (m *metricsRegistry) render(database databaseMetricSnapshot, revision strin
 	output.WriteString("# TYPE helm_database_pool_wait_count counter\n")
 	fmt.Fprintf(&output, "helm_database_pool_wait_count %d\n", database.WaitCount)
 
+	renderPressure(&output, database)
 	if revision != "" {
 		output.WriteString("# HELP helm_build_info Helm build revision.\n")
 		output.WriteString("# TYPE helm_build_info gauge\n")

@@ -69,8 +69,8 @@ func (s *Server) labels(w http.ResponseWriter, r *http.Request, identity auth.Id
 				return
 			}
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			label, err := s.Store.CreateLabel(r.Context(), project.ID, payload, identity.Actor.ID)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			label, err := st.CreateLabel(r.Context(), project.ID, payload, identity.Actor.ID)
 			if err != nil {
 				return 0, nil, "", err
 			}
@@ -99,8 +99,8 @@ func (s *Server) deleteLabel(w http.ResponseWriter, r *http.Request, identity au
 		s.writeError(w, http.StatusForbidden, "forbidden", "token is not scoped to this project", nil)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		err := s.Store.DeleteLabel(r.Context(), id, identity.Actor.ID)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		err := st.DeleteLabel(r.Context(), id, identity.Actor.ID)
 		if err != nil {
 			return 0, nil, "", err
 		}

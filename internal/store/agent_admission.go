@@ -17,6 +17,7 @@ type AgentAdmissionInput struct {
 	Title           *string `json:"title,omitempty"`
 	Description     *string `json:"description,omitempty"`
 	Priority        *string `json:"priority,omitempty"`
+	PriorityReason  *string `json:"priority_reason,omitempty"`
 	NextAction      string  `json:"next_action"`
 	FinishCondition string  `json:"finish_condition"`
 	LeaseSeconds    *int64  `json:"lease_seconds,omitempty"`
@@ -71,6 +72,13 @@ func validateAgentAdmissionInput(input AgentAdmissionInput) (AgentAdmissionInput
 		if field.value == "" || utf8.RuneCountInString(field.value) > 1000 {
 			return input, 0, invalid(field.name+" must contain 1 to 1000 characters", nil)
 		}
+	}
+	if input.PriorityReason != nil {
+		reason := strings.TrimSpace(*input.PriorityReason)
+		if reason == "" || utf8.RuneCountInString(reason) > 1000 {
+			return input, 0, invalid("priority_reason must contain 1 to 1000 characters", nil)
+		}
+		input.PriorityReason = &reason
 	}
 	input.TaskKey = strings.TrimSpace(input.TaskKey)
 	if (input.Title == nil) == (input.TaskKey == "") {
@@ -154,12 +162,8 @@ func (s *Store) AdmitAgentWork(ctx context.Context, projectID, actorID, tokenID 
 
 func admitAgentWorkTx(ctx context.Context, tx dependencySQL, projectID, actorID, tokenID string, input AgentAdmissionInput, duration time.Duration) (AgentAdmission, error) {
 	var noAdmission AgentAdmission
-	var archived bool
-	if err := tx.QueryRowContext(ctx, `SELECT archived_at IS NOT NULL FROM projects WHERE id=?`, projectID).Scan(&archived); err != nil {
+	if err := checkAdmissionProject(ctx, tx, projectID); err != nil {
 		return noAdmission, err
-	}
-	if archived {
-		return noAdmission, &Error{Kind: ErrAgentTaskNotEligible, Message: "reopen the project before admitting work"}
 	}
 	task, action := agentAdmissionCandidate{}, "started"
 	added := 1
@@ -177,7 +181,17 @@ func admitAgentWorkTx(ctx context.Context, tx dependencySQL, projectID, actorID,
 			added = 0
 		}
 	}
-	if input.Title == nil && task.Assignee != actorID && task.ClaimedBy != actorID {
+	priorityPolicy := AgentPriorityEnabled(ctx)
+	newEntry := input.Title != nil || (priorityPolicy && (task.State == "backlog" || (task.State == "ready" && task.Capture)))
+	priority, title := task.Priority, task.Title
+	if input.Title != nil {
+		title = *input.Title
+		priority = nullableStringValue(input.Priority)
+	}
+	if input.PriorityReason != nil && (!priorityPolicy || !newEntry || priority != "urgent") {
+		return noAdmission, invalid("priority_reason requires an enabled urgent start or urgent capture", nil)
+	}
+	if !newEntry && task.Assignee != actorID && task.ClaimedBy != actorID {
 		owned, err := findAgentAdmissionOwnedCandidates(ctx, tx, projectID, actorID, task.ID)
 		if err != nil {
 			return noAdmission, err
@@ -192,8 +206,8 @@ func admitAgentWorkTx(ctx context.Context, tx dependencySQL, projectID, actorID,
 		return noAdmission, err
 	}
 
-	if input.Title != nil {
-		duplicates, err := findAgentAdmissionDuplicates(ctx, tx, projectID, *input.Title)
+	if newEntry {
+		duplicates, err := findAgentAdmissionDuplicates(ctx, tx, projectID, title, task.ID)
 		if err != nil {
 			return noAdmission, err
 		}
@@ -202,19 +216,35 @@ func admitAgentWorkTx(ctx context.Context, tx dependencySQL, projectID, actorID,
 		}
 	}
 	if err := checkProjectActiveCapacityTx(ctx, tx, projectID, added); err != nil {
-		return noAdmission, addProjectAdmissionConflictKeys(ctx, tx, projectID, err)
+		return noAdmission, addProjectAdmissionConflictKeys(ctx, tx, projectID, actorID, err)
 	}
-	if input.Title != nil {
-		eligible, err := agentAdmissionSuggestions(ctx, tx, projectID, actorID, false, "")
+	if newEntry {
+		eligible, err := agentAdmissionSuggestions(ctx, tx, projectID, actorID, false, task.ID)
 		if err != nil {
 			return noAdmission, err
 		}
-		if len(eligible) > 0 {
+		// Owned work sorts first, then highest priority. Checking the first
+		// result is sufficient even when the advisory list is truncated.
+		if len(eligible) > 0 && (input.PriorityReason == nil || eligible[0].owned || eligible[0].Priority == "urgent") {
 			keys := make([]string, 0, len(eligible))
 			for _, item := range eligible {
 				keys = append(keys, item.Key)
 			}
-			return noAdmission, &Error{Kind: ErrAgentEligibleTaskExists, Message: "review eligible project work before starting a new task", Details: map[string]any{"task_keys": keys}}
+			message := "review eligible project work before starting a new task"
+			details := map[string]any{"task_keys": keys}
+			if priorityPolicy {
+				details["recommendation"] = eligible[0].Recommendation
+				details["priority"] = eligible[0].Priority
+				switch {
+				case eligible[0].owned:
+					message = "resume actionable work already owned by this agent"
+				case priority == "urgent" && eligible[0].Priority == "urgent":
+					message = "an eligible task already has urgent priority"
+				case priority == "urgent":
+					message = "provide priority_reason to start urgent work ahead of lower priorities"
+				}
+			}
+			return noAdmission, &Error{Kind: ErrAgentEligibleTaskExists, Message: message, Details: details}
 		}
 	}
 
@@ -225,7 +255,7 @@ func admitAgentWorkTx(ctx context.Context, tx dependencySQL, projectID, actorID,
 			return noAdmission, err
 		}
 	}
-	if err := claimAgentAdmissionTask(ctx, tx, projectID, actorID, task, duration); err != nil {
+	if err := claimAgentAdmissionTask(ctx, tx, projectID, actorID, task, duration, input.PriorityReason); err != nil {
 		return noAdmission, err
 	}
 	fence := newID()
@@ -299,7 +329,7 @@ func agentAdmissionActiveColumn(ctx context.Context, tx dependencySQL, projectID
 	return column, err
 }
 
-func claimAgentAdmissionTask(ctx context.Context, tx dependencySQL, projectID, actorID string, task agentAdmissionCandidate, duration time.Duration) error {
+func claimAgentAdmissionTask(ctx context.Context, tx dependencySQL, projectID, actorID string, task agentAdmissionCandidate, duration time.Duration, priorityReason *string) error {
 	destination := Column{ID: task.ColumnID, Name: task.ColumnName, SemanticState: task.State}
 	if task.State != "active" {
 		var err error
@@ -312,7 +342,7 @@ func claimAgentAdmissionTask(ctx context.Context, tx dependencySQL, projectID, a
 	var position float64
 	var version int64
 	err := tx.QueryRowContext(ctx, `UPDATE tasks SET
-		column_id=?,
+		agent_capture_pending=0, column_id=?,
 		position=CASE WHEN column_id=? THEN position ELSE COALESCE((SELECT MAX(t.position)+1 FROM tasks t WHERE t.column_id=? AND t.deleted_at IS NULL),0) END,
 		claimed_by=?, claim_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now',?), version=version+1,
 		updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
@@ -321,7 +351,11 @@ func claimAgentAdmissionTask(ctx context.Context, tx dependencySQL, projectID, a
 	if err != nil {
 		return mapDependencyLifecycleError(ctx, tx, err, dependencyLifecycleTarget{TaskID: task.ID})
 	}
-	if _, err := insertEvent(ctx, tx, "task.claimed", actorID, projectID, task.ID, map[string]any{"expires_at": expires}); err != nil {
+	claimPayload := map[string]any{"expires_at": expires}
+	if priorityReason != nil {
+		claimPayload["priority_reason"] = *priorityReason
+	}
+	if _, err := insertEvent(ctx, tx, "task.claimed", actorID, projectID, task.ID, claimPayload); err != nil {
 		return err
 	}
 	if task.ColumnID == destination.ID {

@@ -38,7 +38,7 @@ func portableMarshalRefs(refs []string) (string, error) {
 func (s *Store) ValidatePortable(ctx context.Context, archive PortableArchive, options PortableImportOptions) (PortableImportReport, error) {
 	options.DryRun = true
 	archive.normalize()
-	plan, err := buildPortableImportPlan(ctx, s.DB, archive, options)
+	plan, err := buildPortableImportPlan(ctx, s.sql(), archive, options)
 	if plan.report.Format == "" {
 		plan.report = PortableImportReport{Format: archive.Format, Version: archive.Version, DryRun: true, Conflict: options.Conflict, Remaps: []PortableImportRemap{}, Warnings: []string{}, Errors: []PortableImportIssue{}}
 	}

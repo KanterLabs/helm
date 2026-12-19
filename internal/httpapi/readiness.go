@@ -32,6 +32,11 @@ type databaseMetricSnapshot struct {
 	WALBytes         int64
 	WALCapacityBytes int64
 	PageCount        int64
+	ReusablePages    int64
+	CapacityKnown    bool
+	Filesystem       filesystemCapacity
+	Tables           databaseTableSnapshot
+	Work             workQueueSnapshot
 	MaxPageCount     int64
 	PageUsageRatio   float64
 	OpenConnections  int
@@ -43,24 +48,31 @@ func (s *Server) collectDatabaseMetrics(ctx context.Context) databaseMetricSnaps
 	if s == nil || s.Store == nil || s.Store.DB == nil {
 		return snapshot
 	}
-	if value, err := pragmaInt64(ctx, s.Store.DB, "page_count"); err == nil {
-		snapshot.PageCount = nonNegativeInt64(value)
+	databasePath := databaseFilesystemPath(s.Cfg.DB)
+	snapshot.Filesystem = inspectFilesystemCapacity(databasePath)
+	// Pin all PRAGMAs to the same handle. In particular, max_page_count is
+	// connection-local and should be sampled alongside that handle's page size.
+	conn, err := s.Store.DB.Conn(ctx)
+	if err != nil {
+		return snapshot
 	}
-	if value, err := pragmaInt64(ctx, s.Store.DB, "max_page_count"); err == nil {
-		snapshot.MaxPageCount = nonNegativeInt64(value)
-	}
-	if value, err := pragmaInt64(ctx, s.Store.DB, "journal_size_limit"); err == nil {
-		snapshot.WALCapacityBytes = nonNegativeInt64(value)
-	}
-	pageSize, _ := pragmaInt64(ctx, s.Store.DB, "page_size")
-	if pageSize > 0 && snapshot.PageCount > 0 && snapshot.PageCount <= math.MaxInt64/pageSize {
+	defer conn.Close()
+	var pageSize int64
+	err = conn.QueryRowContext(ctx, `SELECT page_size,page_count,max_page_count,freelist_count,journal_size_limit
+ FROM pragma_page_size,pragma_page_count,pragma_max_page_count,pragma_freelist_count,pragma_journal_size_limit`).Scan(
+		&pageSize, &snapshot.PageCount, &snapshot.MaxPageCount, &snapshot.ReusablePages, &snapshot.WALCapacityBytes)
+	if err == nil && pageSize > 0 && snapshot.PageCount > 0 && snapshot.PageCount <= math.MaxInt64/pageSize &&
+		snapshot.MaxPageCount > 0 && snapshot.ReusablePages >= 0 && snapshot.ReusablePages <= snapshot.PageCount {
+		snapshot.CapacityKnown = true
 		snapshot.DatabaseBytes = snapshot.PageCount * pageSize
-	}
-	if snapshot.MaxPageCount > 0 && snapshot.PageCount >= 0 {
 		snapshot.PageUsageRatio = boundedRatio(float64(snapshot.PageCount) / float64(snapshot.MaxPageCount))
 	}
-	if databasePath := databaseFilesystemPath(s.Cfg.DB); databasePath != "" {
-		snapshot.WALBytes = fileSize(databasePath + "-wal")
+	if databasePath != "" {
+		if info, statErr := os.Stat(databasePath + "-wal"); statErr == nil && info.Mode().IsRegular() {
+			snapshot.WALBytes = info.Size()
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			snapshot.CapacityKnown = false
+		}
 		if actualSize := fileSize(databasePath); actualSize > snapshot.DatabaseBytes {
 			snapshot.DatabaseBytes = actualSize
 		}
@@ -69,21 +81,6 @@ func (s *Server) collectDatabaseMetrics(ctx context.Context) databaseMetricSnaps
 	snapshot.OpenConnections = stats.OpenConnections
 	snapshot.WaitCount = stats.WaitCount
 	return snapshot
-}
-
-func pragmaInt64(ctx context.Context, database *sql.DB, name string) (int64, error) {
-	if database == nil {
-		return 0, errors.New("database unavailable")
-	}
-	allowed := map[string]struct{}{"page_count": {}, "max_page_count": {}, "page_size": {}, "freelist_count": {}, "journal_size_limit": {}}
-	if _, ok := allowed[name]; !ok {
-		return 0, errors.New("unsupported pragma")
-	}
-	var value int64
-	if err := database.QueryRowContext(ctx, "PRAGMA "+name).Scan(&value); err != nil {
-		return 0, err
-	}
-	return value, nil
 }
 
 func nonNegativeInt64(value int64) int64 {
@@ -139,6 +136,9 @@ type readinessCheck struct {
 	DatabaseBytes         int64   `json:"database_bytes,omitempty"`
 	WALBytes              int64   `json:"wal_bytes,omitempty"`
 	PageCount             int64   `json:"page_count,omitempty"`
+	ReusablePages         *int64  `json:"reusable_pages,omitempty"`
+	CapacityKnown         *bool   `json:"capacity_known,omitempty"`
+	Warning               string  `json:"warning,omitempty"`
 	MaxPageCount          int64   `json:"max_page_count,omitempty"`
 	PageUsageRatio        float64 `json:"page_usage_ratio,omitempty"`
 	JournalMode           string  `json:"journal_mode,omitempty"`
@@ -240,10 +240,8 @@ func (s *Server) readiness(ctx context.Context) readinessReport {
 	}
 	fail("migration", migrationCheck)
 
-	capacity := inspectFilesystemCapacity(databaseFilesystemPath(s.Cfg.DB))
-	fail("writable_capacity", writableCapacityReadinessCheck(capacity))
-
 	storage := s.collectDatabaseMetrics(ctx)
+	fail("writable_capacity", writableCapacityReadinessCheck(storage.Filesystem))
 	fail("storage", storageReadinessCheck(storage))
 
 	if report.Ready {
@@ -376,7 +374,11 @@ func storageReadinessCheck(storage databaseMetricSnapshot) readinessCheck {
 		MaxPageCount:   nonNegativeInt64(storage.MaxPageCount),
 		PageUsageRatio: boundedRatio(storage.PageUsageRatio),
 	}
-	if check.PageUsageRatio >= 1 {
+	check.CapacityKnown = &storage.CapacityKnown
+	if storage.CapacityKnown {
+		check.ReusablePages = &storage.ReusablePages
+	}
+	if check.PageUsageRatio >= 1 && storage.ReusablePages == 0 {
 		check.Status = "degraded"
 		check.Message = "database page capacity is exhausted"
 	} else {
@@ -389,6 +391,17 @@ func storageReadinessCheck(storage databaseMetricSnapshot) readinessCheck {
 		if check.WALBytes >= walCapacity {
 			check.Status = "degraded"
 			check.Message = "database WAL capacity is exhausted"
+		}
+	}
+	if check.Status == "ok" {
+		switch {
+		case !storage.CapacityKnown:
+			check.Status = "degraded"
+			check.Message = "database capacity is unavailable"
+		case check.PageUsageRatio >= 0.8:
+			check.Warning = "database page use is at least 80%"
+		case check.WALBytes >= 48<<20:
+			check.Warning = "database WAL is at least 48 MiB"
 		}
 	}
 	return check

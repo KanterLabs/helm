@@ -39,7 +39,7 @@ func (s *Store) createTask(ctx context.Context, projectID string, input TaskInpu
 	}
 	var parent *hierarchyTask
 	if validated.ParentTaskID != nil {
-		resolved, parentErr := resolveHierarchyTask(ctx, s.DB, *validated.ParentTaskID)
+		resolved, parentErr := resolveHierarchyTask(ctx, s.sql(), *validated.ParentTaskID)
 		if parentErr != nil {
 			return Task{}, parentErr
 		}
@@ -89,7 +89,7 @@ func (s *Store) createTask(ctx context.Context, projectID string, input TaskInpu
 	if validated.Position != nil {
 		position = *validated.Position
 	} else {
-		_ = s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(position)+1, 0) FROM tasks WHERE column_id = ? AND deleted_at IS NULL`, column.ID).Scan(&position)
+		_ = s.sql().QueryRowContext(ctx, `SELECT COALESCE(MAX(position)+1, 0) FROM tasks WHERE column_id = ? AND deleted_at IS NULL`, column.ID).Scan(&position)
 	}
 	assignee := ""
 	if validated.AssigneeSet && validated.Assignee != nil {
@@ -151,6 +151,14 @@ func (s *Store) createTask(ctx context.Context, projectID string, input TaskInpu
 				return mapHierarchyMutationError(insertErr, child, *parent)
 			}
 			return insertErr
+		}
+		// Capturing directly into Ready (or promoting a new capture there)
+		// must not bypass the same policy as a one-step agent start.
+		if AgentPriorityEnabled(ctx) && destinationState != "completed" {
+			if _, err := tx.ExecContext(ctx, `UPDATE tasks SET agent_capture_pending=1
+                WHERE id=? AND EXISTS(SELECT 1 FROM actors WHERE id=? AND kind='agent')`, id, actorID); err != nil {
+				return err
+			}
 		}
 		if err := checkAssignment(ctx, tx, assignee, nil); err != nil {
 			return err

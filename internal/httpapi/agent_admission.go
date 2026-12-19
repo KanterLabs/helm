@@ -33,12 +33,12 @@ func (s *Server) agentAdmission(w http.ResponseWriter, r *http.Request, identity
 	if !requireScope(w, identity, "tasks:write") || !requireScope(w, identity, "tasks:claim") {
 		return
 	}
-	project, err := s.Store.GetProject(r.Context(), projectRef)
+	projectID, err := s.Store.ResolveProjectReference(r.Context(), projectRef)
 	if err != nil {
 		s.writeStoreErrorForIdentity(w, identity, err)
 		return
 	}
-	if !identity.CanProject(project.ID) {
+	if !identity.CanProject(projectID) {
 		s.writeError(w, http.StatusForbidden, "forbidden", "project access is required", nil)
 		return
 	}
@@ -46,15 +46,15 @@ func (s *Server) agentAdmission(w http.ResponseWriter, r *http.Request, identity
 	tokenID := identity.Token.Token.ID
 	switch {
 	case action == "admit" && r.Method == http.MethodPost:
-		s.admitAgentWork(w, r, identity, project.ID, tokenID)
+		s.admitAgentWork(w, r, identity, projectID, tokenID)
 	case action == "admit" && r.Method == http.MethodGet:
-		value, err := s.Store.CurrentAgentAdmission(r.Context(), project.ID, identity.Actor.ID, tokenID, r.URL.Query().Get("session_id"))
+		value, err := s.Store.CurrentAgentAdmission(r.Context(), projectID, identity.Actor.ID, tokenID, r.URL.Query().Get("session_id"))
 		s.writeAgentAdmission(w, identity, value, err)
 	case action == "eligibility" && r.Method == http.MethodGet:
 		if !requireScope(w, identity, "tasks:read") {
 			return
 		}
-		value, err := s.Store.AgentAdmissionEligibility(r.Context(), project.ID, identity.Actor.ID, tokenID)
+		value, err := s.Store.AgentAdmissionEligibility(r.Context(), projectID, identity.Actor.ID, tokenID)
 		if err != nil {
 			s.writeStoreErrorForIdentity(w, identity, err)
 			return
@@ -85,7 +85,7 @@ func (s *Server) admitAgentWork(w http.ResponseWriter, r *http.Request, identity
 		writeTaskInputError(w, err)
 		return
 	}
-	if err := rejectJSONNull(fields, "task_key", "title", "description", "priority", "lease_seconds"); err != nil {
+	if err := rejectJSONNull(fields, "task_key", "title", "description", "priority", "priority_reason", "lease_seconds"); err != nil {
 		writeTaskInputError(w, err)
 		return
 	}

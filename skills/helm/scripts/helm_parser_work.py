@@ -22,7 +22,15 @@ import helm_session
 
 
 
+def _lease_seconds(value: str) -> int:
+    seconds = int(value)
+    if not 30 <= seconds <= 604800:
+        raise argparse.ArgumentTypeError("Lease duration must be between 30 and 604800 seconds")
+    return seconds
+
+
 def _add_admission_intent_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--priority-reason", help="Explain why an urgent start or Backlog entry takes precedence")
     parser.add_argument("--next-action", help="First concrete action after admission")
     parser.add_argument("--finish-condition", help="Verifiable outcome that finishes the work")
 
@@ -34,7 +42,7 @@ def register(subparsers):
     start.add_argument("--goal", required=True)
     start.add_argument("--step", action="append", default=[])
     start.add_argument("--priority", choices=("low", "normal", "high", "urgent"), default="normal")
-    start.add_argument("--lease-seconds", type=int, choices=range(30, 604801), default=604800)
+    start.add_argument("--lease-seconds", type=_lease_seconds, default=1800, help="Claim duration in seconds (default 1800)")
     start.add_argument("--operation-id", help="UUIDv4 for new work; explicit legacy IDs remain deterministic")
     _add_admission_intent_arguments(start)
     start.set_defaults(handler=cmd_start)
@@ -50,7 +58,7 @@ def register(subparsers):
 
     resume = subparsers.add_parser("resume", help="Claim or renew an existing task")
     resume.add_argument("--task", required=True)
-    resume.add_argument("--lease-seconds", type=int, choices=range(30, 604801), default=604800)
+    resume.add_argument("--lease-seconds", type=_lease_seconds, default=1800, help="Claim duration in seconds (default 1800)")
     resume.add_argument("--operation-id", help="UUIDv4 for new work; explicit legacy IDs remain deterministic")
     _add_admission_intent_arguments(resume)
     resume.set_defaults(handler=cmd_resume)
@@ -79,6 +87,9 @@ def register(subparsers):
     progress.add_argument("--task", required=True)
     progress.add_argument("--message", required=True)
     progress.add_argument("--state", choices=("working", "waiting", "verifying", "handoff"))
+    progress.add_argument("--intent", choices=("review", "continuation"), help="Transfer for review (default) or fresh admission")
+    progress.add_argument("--reviewer-id", help="Request review from a project member")
+    progress.add_argument("--finish-condition", help="Verifiable outcome for handoff, defaults to the admission goal")
     progress.add_argument("--phase")
     progress.add_argument("--completed", type=int)
     progress.add_argument("--total", type=int)

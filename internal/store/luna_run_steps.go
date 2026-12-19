@@ -73,7 +73,7 @@ func (s *Store) populateLunaRunSteps(ctx context.Context, actorID string, runs [
 		runs[index].Steps = make([]LunaRunStep, 0)
 		byID[runs[index].ID] = &runs[index]
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT s.run_id,s.sequence,s.kind,s.at FROM luna_run_steps s JOIN luna_runs r ON r.id=s.run_id WHERE r.actor_id=? ORDER BY s.run_id,s.sequence`, actorID)
+	rows, err := s.sql().QueryContext(ctx, `SELECT s.run_id,s.sequence,s.kind,s.at FROM luna_run_steps s JOIN luna_runs r ON r.id=s.run_id WHERE r.actor_id=? ORDER BY s.run_id,s.sequence`, actorID)
 	if err != nil {
 		return err
 	}

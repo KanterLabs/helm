@@ -80,7 +80,7 @@ func (s *Store) createToken(ctx context.Context, actorID, createdBy, name string
 		return Token{}, "", err
 	}
 	var result Token
-	row := s.DB.QueryRowContext(ctx, `SELECT id, actor_id, name, scopes, project_ids, expires_at, created_at, last_used_at FROM tokens WHERE token_hash = ?`, HashSecret(raw))
+	row := s.sql().QueryRowContext(ctx, `SELECT id, actor_id, name, scopes, project_ids, expires_at, created_at, last_used_at FROM tokens WHERE token_hash = ?`, HashSecret(raw))
 	if err := scanToken(row, &result); err != nil {
 		return Token{}, "", err
 	}
@@ -94,7 +94,7 @@ func (s *Store) resolveProjectIDs(ctx context.Context, references []string) ([]s
 	result := make([]string, 0, len(values))
 	for _, reference := range values {
 		var id string
-		if err := s.DB.QueryRowContext(ctx, `SELECT id FROM projects WHERE id=? OR slug=? OR key=? LIMIT 1`, reference, strings.ToLower(reference), strings.ToUpper(reference)).Scan(&id); err != nil {
+		if err := s.sql().QueryRowContext(ctx, `SELECT id FROM projects WHERE id=? OR slug=? OR key=? LIMIT 1`, reference, strings.ToLower(reference), strings.ToUpper(reference)).Scan(&id); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil, invalid("project not found: "+reference, nil)
 			}
@@ -163,12 +163,24 @@ func scanToken(scanner interface{ Scan(...any) error }, token *Token) error {
 	return nil
 }
 
+const tokenAuthoritySQL = `SELECT t.id, t.actor_id, t.name, t.scopes, t.project_ids, t.expires_at, t.created_at, t.last_used_at FROM tokens t WHERE `
+
 func (s *Store) LookupToken(ctx context.Context, raw string) (AuthToken, error) {
+	return s.tokenAuthority(ctx, s.sql().QueryRowContext(ctx, tokenAuthoritySQL+"t.token_hash = ?", HashSecret(raw)), true)
+}
+
+// RecheckToken reloads a previously authenticated credential by immutable IDs.
+// The caller must already hold its authenticated identity. No usage bookkeeping
+// is necessary when rechecking grants under the writer lock.
+func (s *Store) RecheckToken(ctx context.Context, tokenID, actorID string) (AuthToken, error) {
+	return s.tokenAuthority(ctx, s.sql().QueryRowContext(ctx, tokenAuthoritySQL+"t.id = ? AND t.actor_id = ?", tokenID, actorID), false)
+}
+
+func (s *Store) tokenAuthority(ctx context.Context, row *sql.Row, markUsed bool) (AuthToken, error) {
 	var token Token
 	var actorID string
 	var scopes, projects string
 	var expires, lastUsed sql.NullString
-	row := s.DB.QueryRowContext(ctx, `SELECT t.id, t.actor_id, t.name, t.scopes, t.project_ids, t.expires_at, t.created_at, t.last_used_at FROM tokens t WHERE t.token_hash = ?`, HashSecret(raw))
 	if err := row.Scan(&token.ID, &actorID, &token.Name, &scopes, &projects, &expires, &token.CreatedAt, &lastUsed); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return AuthToken{}, ErrNotFound
@@ -206,16 +218,16 @@ func (s *Store) LookupToken(ctx context.Context, raw string) (AuthToken, error) 
 	}
 	actorScoped := (actor.Kind == "human" && !actor.Admin) || (actor.Kind == "agent" && len(actor.ProjectIDs) > 0)
 	lastUsedCheck := time.Now().UTC()
-	if authTimestampNeedsRefresh(lastUsed, lastUsedCheck) {
+	if markUsed && authTimestampNeedsRefresh(lastUsed, lastUsedCheck) {
 		usedAt := lastUsedCheck.Format(time.RFC3339Nano)
 		// Match the value read above so concurrent stale lookups cannot each
 		// turn one authentication into a write. Metadata update failures are
 		// intentionally ignored: the token was already authenticated, and a
 		// later lookup can refresh last_used_at.
 		if lastUsed.Valid {
-			_, _ = s.DB.ExecContext(ctx, `UPDATE tokens SET last_used_at = ? WHERE id = ? AND last_used_at = ?`, usedAt, token.ID, lastUsed.String)
+			_, _ = s.sql().ExecContext(ctx, `UPDATE tokens SET last_used_at = ? WHERE id = ? AND last_used_at = ?`, usedAt, token.ID, lastUsed.String)
 		} else {
-			_, _ = s.DB.ExecContext(ctx, `UPDATE tokens SET last_used_at = ? WHERE id = ? AND last_used_at IS NULL`, usedAt, token.ID)
+			_, _ = s.sql().ExecContext(ctx, `UPDATE tokens SET last_used_at = ? WHERE id = ? AND last_used_at IS NULL`, usedAt, token.ID)
 		}
 	}
 	result := AuthToken{Token: token, Actor: actor, Scopes: make(map[string]bool), Projects: make(map[string]bool), ProjectsScoped: actorScoped || len(token.ProjectIDs) > 0}
@@ -254,7 +266,7 @@ func authTimestampNeedsRefresh(lastUsed sql.NullString, at time.Time) bool {
 }
 
 func (s *Store) ListTokens(ctx context.Context, actorID string) ([]Token, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, actor_id, name, scopes, project_ids, expires_at, created_at, last_used_at FROM tokens WHERE actor_id = ? ORDER BY created_at DESC`, actorID)
+	rows, err := s.sql().QueryContext(ctx, `SELECT id, actor_id, name, scopes, project_ids, expires_at, created_at, last_used_at FROM tokens WHERE actor_id = ? ORDER BY created_at DESC`, actorID)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +288,7 @@ func (s *Store) DeleteToken(ctx context.Context, tokenID string) error {
 
 func (s *Store) DeleteTokenBy(ctx context.Context, tokenID, actorID string) error {
 	var owner string
-	if err := s.DB.QueryRowContext(ctx, `SELECT actor_id FROM tokens WHERE id=?`, tokenID).Scan(&owner); errors.Is(err, sql.ErrNoRows) {
+	if err := s.sql().QueryRowContext(ctx, `SELECT actor_id FROM tokens WHERE id=?`, tokenID).Scan(&owner); errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	} else if err != nil {
 		return err

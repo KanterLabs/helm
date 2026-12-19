@@ -48,6 +48,7 @@ type NotificationFilter struct {
 // NotificationPreferences controls which event categories create inbox
 // items. All categories default to true for existing and new actors.
 type NotificationPreferences struct {
+	WorkRequests bool   `json:"work_requests"`
 	ActorID      string `json:"actor_id"`
 	Assignments  bool   `json:"assignments"`
 	Mentions     bool   `json:"mentions"`
@@ -59,6 +60,7 @@ type NotificationPreferences struct {
 // NotificationPreferencesInput is a partial update. Nil fields preserve the
 // current preference; a non-nil pointer explicitly enables or disables it.
 type NotificationPreferencesInput struct {
+	WorkRequests *bool
 	Assignments  *bool
 	Mentions     *bool
 	Blockers     *bool

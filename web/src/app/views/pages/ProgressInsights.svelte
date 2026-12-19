@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { capacitySummary } from '../../../lib/capacity';
   import { api } from '../../../lib/api';
   import type { Health, Edge, History } from '../../../lib/api/workspace';
   import { friendlyError } from '../../feedback';
@@ -18,6 +19,8 @@
   let loading = $state(true);
   let more = $state(false);
   let retry = $state(0);
+  // Older servers report only the inferred estimate.
+  const recorded = $derived(history.some((row) => typeof row.recorded_acceptances === 'number'));
   const groups = $derived.by(() => {
     const bySource = new Map<string, Edge[]>();
     for (const edge of edges) {
@@ -99,6 +102,9 @@
           <meter min="0" max={h.limit} value={h.active} aria-label={'Active tasks for ' + project?.name}></meter>
         </div>
         <div class="health-notes">
+          <span>{capacitySummary(h.active, h.limit)}</span>
+          {#if h.awaiting_decision !== undefined}<span>{h.awaiting_decision} awaiting a decision</span>{/if}
+          {#if h.missing_claims !== undefined}<span>{h.missing_claims} missing claims</span>{/if}
           <span>{h.blocked} blocked</span><span>{h.unowned} active without an owner</span><span
             >{h.expired} expired claims</span
           >
@@ -139,8 +145,8 @@
   {:else}
     <h2>Agent history</h2>
     <p>
-      Last 30 days · Completions are attributed to the actor who closed the task. Accepted counts handoffs followed
-      by completion. Rework counts handoffs followed by resumed work, a block, a reopen or a move back to Ready or
+      Last 30 days · Completions are attributed to the actor who closed the task. {#if recorded}Recorded acceptances are
+      reviewer decisions. The estimate{:else}Accepted{/if} counts handoffs followed by completion. Rework counts handoffs followed by resumed work, a block, a reopen or a move back to Ready or
       Backlog. Wait time covers closed intervals only.
     </p>
     {#if history.length}
@@ -148,13 +154,13 @@
         <table>
           <thead
             ><tr
-              ><th>Agent</th><th>Completed</th><th>Handoffs</th><th>Accepted</th><th>Rework</th><th>Waiting</th
+              ><th>Agent</th><th>Completed</th><th>Handoffs</th>{#if recorded}<th>Accepted (recorded)</th>{/if}<th>{recorded ? 'Accepted (estimated)' : 'Accepted'}</th><th>Rework</th><th>Waiting</th
               ></tr
             ></thead
           >
           <tbody
             >{#each history as row}<tr
-                ><th>{row.name}</th><td>{row.finished}</td><td>{row.handoffs}</td><td>{row.accepted}</td><td
+                ><th>{row.name}</th><td>{row.finished}</td><td>{row.handoffs}</td>{#if recorded}<td data-recorded-acceptances>{row.recorded_acceptances ?? 0}</td>{/if}<td>{row.accepted}</td><td
                   >{row.rework}</td
                 ><td>{duration(row.wait_seconds)}</td></tr
               >{/each}</tbody

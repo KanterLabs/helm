@@ -33,6 +33,7 @@
   export let onChanged: () => void = () => undefined;
   /** Unsaved ticket text/options exposed to the host's update guard. */
   export let dirty = false;
+  export let onPending: (pending: boolean) => void = () => undefined;
 
   let queue: TicketQueue = 'open';
   let projectFilter = '';
@@ -58,6 +59,7 @@
   let waitOpen = false;
   let waitReason = '';
   let creating = false;
+  let creationPending = false;
   let createDraft = emptyTicketDraft();
   let columnsByProject: Record<string, Column[]> = {};
   let searchInput: HTMLInputElement | null = null;
@@ -283,11 +285,11 @@
     fileProject = detail ? filedProject(detail)?.id || '' : '';
   }
 
-  async function ticketCreated(task: Task) {
-    creating = false;
+  async function ticketCreated(task: Task, keepDraft: boolean) {
+    creating = keepDraft;
     onChanged();
     await loadList({ quiet: true });
-    await selectTicket(task, true);
+    if (!keepDraft) await selectTicket(task, true);
   }
 
   function detailKeydown(event: KeyboardEvent) {
@@ -325,10 +327,10 @@
 </script>
 
 <section class="tickets-workspace" class:has-selection={Boolean(selectedKey)} aria-labelledby="tickets-heading">
-  <TicketsHeading {user} bind:creating />
+  <TicketsHeading {user} bind:creating pending={creationPending} />
 
   {#if creating}
-    <TicketCreateForm {user} bind:draft={createDraft} onCreated={ticketCreated} onCancel={() => { creating = false; }} />
+    <TicketCreateForm {user} bind:draft={createDraft} onPending={(value) => { creationPending = value; onPending(value); }} onCreated={ticketCreated} onCancel={() => { creating = false; }} />
   {/if}
 
   <TicketQueueTabs {queue} {counts} onSelect={setQueue} />

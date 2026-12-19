@@ -70,7 +70,9 @@ def build_parser():
 def main() -> int:
     try:
         args = build_parser().parse_args()
-        result = args.handler(Client(load_config()), args)
+        config = load_config()
+        with _command_session(config, args.command):
+            result = args.handler(Client(config), args)
         json.dump(result, sys.stdout, ensure_ascii=False, separators=(",", ":"))
         sys.stdout.write("\n")
         return (
@@ -82,6 +84,10 @@ def main() -> int:
         )
     except HelmError as exc:
         payload = exc.as_dict()
+        operation = getattr(args, "operation_id", None)
+        if operation and (exc.error_code == "transport_error" or (exc.status_code or 0) >= 500):
+            payload["operation_id"] = operation
+            payload["recovery"] = "Check the current task. Retry the identical command with this operation ID."
         env_secrets = tuple(
             os.environ.get(name, "")
             for name in (

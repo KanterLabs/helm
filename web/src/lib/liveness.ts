@@ -31,9 +31,12 @@ export function mergeAuthoritativeTask(local: Task | undefined, fetched: Task): 
     if (local.board_summary && !fetched.board_summary) {
       return {...authoritative,agent_work:local.agent_work};
     }
+    // work_status is derived at read time (expiry, permitted actions) and can
+    // change without a version bump, so the newest read always owns it.
+    const kept = fetched.work_status === undefined ? local : { ...local, work_status: fetched.work_status };
     return fetched.dependency_summary === undefined
-      ? local
-      : { ...local, dependency_summary: fetched.dependency_summary };
+      ? kept
+      : { ...kept, dependency_summary: fetched.dependency_summary };
   }
   return authoritative;
 }

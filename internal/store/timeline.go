@@ -229,7 +229,7 @@ func (s *Store) ListTaskTimeline(ctx context.Context, taskID string, filter Task
 	// Deleted tasks are not readable through any task detail route. Keep the
 	// store boundary aligned for direct callers as well.
 	var exists int
-	if err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE id=? AND deleted_at IS NULL)`, taskID).Scan(&exists); err != nil {
+	if err := s.sql().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE id=? AND deleted_at IS NULL)`, taskID).Scan(&exists); err != nil {
 		return nil, false, err
 	}
 	if exists == 0 {
@@ -273,7 +273,7 @@ func (s *Store) ListProjectTimeline(ctx context.Context, projectID string, filte
 	}
 
 	var exists int
-	if err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id=?)`, projectID).Scan(&exists); err != nil {
+	if err := s.sql().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id=?)`, projectID).Scan(&exists); err != nil {
 		return nil, false, err
 	}
 	if exists == 0 {

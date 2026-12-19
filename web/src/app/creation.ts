@@ -1,6 +1,6 @@
 // Replay-safe creation sessions and the new-project modal.
 import { api } from '../lib/api';
-import { ApiError } from '../lib/types';
+import { ambiguousCreation, creationNotice, creationOperationKey, reconcileCreation } from '../lib/creationRetry';
 import { rememberDialogFocus, restoreDialogFocus } from './dialogs';
 import { friendlyError, toast } from './feedback';
 import { selectProject } from './routing';
@@ -21,7 +21,7 @@ export function closeProjectModal() {
 }
 
 export function hasPendingCreation(): boolean {
-  return creation.projectCreating || taskModal.taskModalCreating || bugModal.bugModalCreating || creation.quickAddCreating
+  return creation.projectCreating || creation.ticketCreating || taskModal.taskModalCreating || bugModal.bugModalCreating || creation.quickAddCreating
     || Boolean(creation.projectCreation || creation.taskCreation || creation.bugCreation || creation.quickCreation);
 }
 
@@ -44,6 +44,7 @@ export function resetCreationSession() {
   creation.showProjectModal = taskModal.showTaskModal = bugModal.showBugModal = false;
   creation.projectCreating = taskModal.taskModalCreating = bugModal.bugModalCreating = creation.quickAddCreating = false;
   creation.projectCreation = null;
+  creation.ticketCreating = false;
   creation.taskCreation = creation.bugCreation = creation.quickCreation = null;
   creation.pendingCreationRoute = null;
   board.quickAddColumn = '';
@@ -58,30 +59,15 @@ export function hasCreationDrafts(): boolean {
   );
 }
 
-export function ambiguousCreation(error: unknown): boolean {
-  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500 || error.status === 408;
-}
-
-export function creationOperationKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  return `create-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-// Replay only the original operation. Browser cancellation cannot undo a
-// committed create, so a lost response must never allocate a new key.
-export async function reconcileCreation<T>(commit: () => Promise<T>): Promise<T> {
-  try {
-    return await commit();
-  } catch (error) {
-    if (!ambiguousCreation(error)) throw error;
-    return await commit();
-  }
-}
+export { ambiguousCreation, creationOperationKey, reconcileCreation };
 
 export function creationError(error: unknown, fallback: string): string {
-  return ambiguousCreation(error)
-    ? 'The result is not confirmed. Keep this form open and retry to check the original submission safely.'
-    : friendlyError(error, fallback);
+  return creationNotice(error) || friendlyError(error, fallback);
+}
+
+export function setTicketCreationPending(pending: boolean) {
+  if (pending && !creation.ticketCreating) rememberCreationRoute();
+  creation.ticketCreating = pending;
 }
 
 export function openProjectModal() {

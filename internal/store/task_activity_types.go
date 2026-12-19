@@ -22,15 +22,16 @@ type AgentWork struct {
 // AgentWorkInput is a complete replacement snapshot. Omitted optional text,
 // refs, and checkpoint counts clear the corresponding prior values.
 type AgentWorkInput struct {
-	AttachmentIDs       []string `json:"attachment_ids,omitempty"`
-	OperationID         string   `json:"operation_id"`
-	State               string   `json:"state"`
-	Phase               string   `json:"phase"`
-	Summary             string   `json:"summary"`
-	NextAction          string   `json:"next_action"`
-	CheckpointRefs      []string `json:"checkpoint_refs"`
-	CheckpointCompleted *int     `json:"checkpoint_completed"`
-	CheckpointTotal     *int     `json:"checkpoint_total"`
+	Intent, ReviewerID, FinishCondition string
+	AttachmentIDs                       []string `json:"attachment_ids,omitempty"`
+	OperationID                         string   `json:"operation_id"`
+	State                               string   `json:"state"`
+	Phase                               string   `json:"phase"`
+	Summary                             string   `json:"summary"`
+	NextAction                          string   `json:"next_action"`
+	CheckpointRefs                      []string `json:"checkpoint_refs"`
+	CheckpointCompleted                 *int     `json:"checkpoint_completed"`
+	CheckpointTotal                     *int     `json:"checkpoint_total"`
 }
 
 // Bug contains the typed metadata associated with a bug task. The detail row

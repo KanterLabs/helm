@@ -88,6 +88,9 @@
         "description": "Only the creator or a human administrator may edit. Original bytes are immutable. Omitted properties remain unchanged. Use the metadata ETag as If-Match; stale versions return 409.",
         "parameters": [
           {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
             "$ref": "#/components/parameters/IfMatch"
           }
         ],
@@ -167,6 +170,9 @@
         ],
         "description": "Only the creator or a human administrator may delete. Content becomes unavailable immediately; physical removal follows retention. Use the metadata ETag as If-Match.",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
           {
             "$ref": "#/components/parameters/IfMatch"
           }

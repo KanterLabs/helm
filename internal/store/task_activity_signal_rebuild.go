@@ -14,7 +14,7 @@ import (
 // other; a task that does not exist is not found.
 func (s *Store) ClassifyTaskActivitySignal(ctx context.Context, taskID string) (TaskActivitySignal, error) {
 	var createdAt sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT created_at FROM tasks WHERE id=?`, taskID).Scan(&createdAt)
+	err := s.sql().QueryRowContext(ctx, `SELECT created_at FROM tasks WHERE id=?`, taskID).Scan(&createdAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TaskActivitySignal{}, notFound("task not found")
 	}
@@ -68,7 +68,7 @@ func (s *Store) RebuildTaskActivitySignal(ctx context.Context, taskID string) (T
 		return TaskActivitySignal{}, err
 	}
 	computedAt := time.Now().UTC()
-	written, err := upsertTaskActivitySignal(ctx, s.DB, signal, computedAt)
+	written, err := upsertTaskActivitySignal(ctx, s.sql(), signal, computedAt)
 	if err != nil {
 		return TaskActivitySignal{}, err
 	}

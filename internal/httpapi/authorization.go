@@ -74,8 +74,7 @@ func (s *Server) authorizeWorkspace(w http.ResponseWriter, r *http.Request, iden
 	var err error
 	switch parts[0] {
 	case "projects":
-		project, e := s.Store.GetProject(r.Context(), parts[1])
-		projectID, err = project.ID, e
+		projectID, err = s.Store.ResolveProjectReference(r.Context(), parts[1])
 	case "tasks":
 		task, e := s.Store.ResolveTaskReference(r.Context(), parts[1])
 		if e != nil {
@@ -96,10 +95,10 @@ func (s *Server) authorizeWorkspace(w http.ResponseWriter, r *http.Request, iden
 		err = s.Store.DB.QueryRowContext(r.Context(), `SELECT r.project_id FROM audit_findings f JOIN audit_runs r ON r.id=f.audit_id WHERE f.id=?`, parts[1]).Scan(&projectID)
 	}
 	if err != nil {
-		// Labels are hard-deleted. Let the handler enforce write scope and
+		// Labels and empty releases are hard-deleted. Let the handler enforce write scope and
 		// acknowledge an existing empty DELETE receipt; replay hashes still
 		// require the same current authority. A missing receipt remains 404.
-		if parts[0] == "labels" && r.Method == http.MethodDelete && errors.Is(err, store.ErrNotFound) {
+		if (parts[0] == "labels" || parts[0] == "releases") && r.Method == http.MethodDelete && errors.Is(err, store.ErrNotFound) {
 			return true
 		}
 		s.writeError(w, 404, "not_found", "resource not found", nil)

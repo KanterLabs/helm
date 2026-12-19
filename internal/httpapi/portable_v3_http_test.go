@@ -65,6 +65,8 @@ func TestPortableV3HTTPDeniesRetiredGithubEvidence(t *testing.T) {
 	for _, findings := range []bool{false, true} {
 		t.Run("findings="+strconv.FormatBool(findings), func(t *testing.T) {
 			s, data := testServer(t, "disabled")
+			// Bundle export takes the GC lock even for a denied archive.
+			s.Cfg.DB = filepath.Join(t.TempDir(), "synthetic.db")
 			ctx := context.Background()
 			actor, err := data.EnsureDisabledActor(ctx)
 			if err != nil {

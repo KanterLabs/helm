@@ -70,7 +70,7 @@ func (s *Store) ReactivateMember(ctx context.Context, actorID, changedBy string)
 // activity summary without exposing session tokens or hashes.
 func (s *Store) LastSeenAtFromSessions(ctx context.Context, actorID string) *string {
 	var value sql.NullString
-	if err := s.DB.QueryRowContext(ctx, `SELECT MAX(last_seen_at) FROM sessions WHERE actor_id=?`, actorID).Scan(&value); err != nil || !value.Valid {
+	if err := s.sql().QueryRowContext(ctx, `SELECT MAX(last_seen_at) FROM sessions WHERE actor_id=?`, actorID).Scan(&value); err != nil || !value.Valid {
 		return nil
 	}
 	return &value.String

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/KanterLabs/helm/internal/store"
 	"net/http"
 	"strings"
 
@@ -49,8 +50,8 @@ func (s *Server) taskReorder(w http.ResponseWriter, r *http.Request, identity au
 		return
 	}
 
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, reorderErr := s.Store.ReorderTask(r.Context(), current.ID, input, version, identity.Actor.ID)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, reorderErr := st.ReorderTask(r.Context(), current.ID, input, version, identity.Actor.ID)
 		if reorderErr != nil {
 			return 0, nil, "", reorderErr
 		}

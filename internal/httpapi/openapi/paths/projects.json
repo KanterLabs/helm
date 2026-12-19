@@ -228,7 +228,7 @@
       "patch": {
         "operationId": "updateProject",
         "summary": "Update a project",
-        "description": "An empty object or a body with no recognized project field returns 400.\nNon-nullable properties reject explicit JSON `null`; string properties\nenforce their declared length and format constraints.\nProject keys and slugs remain stable unless explicitly changed in the\nrequest. Archive/restore preserves both identifiers. Send the\noptional If-Match header with the last observed ETag to make an admin\nedit conflict-safe; stale guarded edits return 409.\n",
+        "description": "An empty object or a body with no recognized project field returns 400.\nNon-nullable properties reject explicit JSON `null`; string properties\nenforce their declared length and format constraints.\nProject keys and slugs remain stable unless explicitly changed in the\nrequest. Archive/restore preserves both identifiers. Send the\nlast observed ETag in If-Match for conflict detection. Stale edits return 409.\nChanging active_task_limit requires a human workspace administrator,\ncapacity_configurable, a nonblank capacity_reason and If-Match. A lower\nlimit never moves or cancels existing tasks. New entries require a free slot.\n",
         "tags": [
           "Projects"
         ],
@@ -293,6 +293,9 @@
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

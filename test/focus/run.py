@@ -87,7 +87,8 @@ def main():
             config = base / 'credentials.json'
             config.write_text(json.dumps({'base_url': url, 'token': token['token']}))
             config.chmod(0o600)
-            cli_env = dict(env, HELM_CONFIG=str(config), HELM_SESSION_DIR=str(base / 'sessions'))
+            cli_env = dict(env, HELM_CONFIG=str(config), HELM_STATE_DIR=str(base / 'sessions'),
+                           CODEX_SESSION_ID='synthetic-focus')
             focus = api('POST', '/projects/SYN/releases', {'name': 'Onboarding launch'}, expected=201)
             tasks = [api('POST', '/projects/SYN/tasks', {'title': title, 'release_id': focus['id']}, expected=201)
                      for title in ('Create account', 'First login', 'Welcome checklist')]

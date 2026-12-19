@@ -13,25 +13,65 @@ import (
 // A process interruption can leave unreferenced objects for retention, never
 // partially published rows. Replays reuse matching destination records.
 func (s *Store) ImportPortableBundle(ctx context.Context, data []byte, root string, options PortableImportOptions, quota int64, configured ...attachments.Limits) (PortableImportReport, error) {
-	report := PortableImportReport{Format: PortableBundleFormat, Version: 5, DryRun: options.DryRun, Conflict: options.Conflict, Remaps: []PortableImportRemap{}, Warnings: []string{}, Errors: []PortableImportIssue{}}
-	unlock, err := attachments.LockGC(root, false)
-	if err != nil {
-		return report, err
-	}
-	defer unlock()
 	limits := attachments.DefaultLimits()
 	if len(configured) > 0 {
 		limits = configured[0]
 	}
+	prepared, err := PreparePortableBundle(data, root, limits)
+	if err != nil {
+		return bundleReport(options), err
+	}
+	defer prepared.Close()
+	return s.ImportPreparedBundle(ctx, prepared, options, quota)
+}
+
+func bundleReport(options PortableImportOptions) PortableImportReport {
+	return PortableImportReport{Format: PortableBundleFormat, Version: 5, DryRun: options.DryRun, Conflict: options.Conflict, Remaps: []PortableImportRemap{}, Warnings: []string{}, Errors: []PortableImportIssue{}}
+}
+
+// PreparedPortableBundle holds a shared GC lease from staging through the
+// final database commit. Always Close the bundle, including on replay.
+type PreparedPortableBundle struct {
+	archive  PortableArchive
+	manifest PortableBundleManifest
+	prepared []*attachments.Prepared
+	root     string
+	unlock   func()
+}
+
+func PreparePortableBundle(data []byte, root string, limits attachments.Limits) (*PreparedPortableBundle, error) {
+	unlock, err := attachments.LockGC(root, false)
+	if err != nil {
+		return nil, err
+	}
 	archive, manifest, prepared, err := decodePortableBundle(data, root, limits)
 	if err != nil {
+		unlock()
+		return nil, err
+	}
+	return &PreparedPortableBundle{archive: archive, manifest: manifest, prepared: prepared, root: root, unlock: unlock}, nil
+}
+
+func (b *PreparedPortableBundle) Close() {
+	for _, p := range b.prepared {
+		p.Cleanup()
+	}
+	b.unlock()
+}
+
+// ImportPreparedBundle plans against the authoritative destination and links
+// staged objects on the same connection as the response receipt.
+func (s *Store) ImportPreparedBundle(ctx context.Context, b *PreparedPortableBundle, options PortableImportOptions, quota int64) (PortableImportReport, error) {
+	report := bundleReport(options)
+	if !options.DryRun && s.writer == nil {
+		err := s.WithMutation(ctx, func(st *Store) error {
+			var err error
+			report, err = st.ImportPreparedBundle(ctx, b, options, quota)
+			return err
+		})
 		return report, err
 	}
-	defer func() {
-		for _, p := range prepared {
-			p.Cleanup()
-		}
-	}()
+	archive, manifest, prepared, root := b.archive, b.manifest, b.prepared, b.root
 	options.bundleComments = map[string]bool{}
 	for _, entry := range manifest.Attachments {
 		if entry.CommentID != "" {
@@ -50,15 +90,14 @@ func (s *Store) ImportPortableBundle(ctx context.Context, data []byte, root stri
 		report.Version = 5
 	}
 	if options.DryRun {
-		plan, e := buildPortableImportPlan(ctx, s.DB, archive, options)
+		plan, e := buildPortableImportPlan(ctx, s.sql(), archive, options)
 		if e == nil {
-			_, e = planPortableBundle(ctx, s.DB, root, manifest, prepared, &plan, quota)
+			_, e = planPortableBundle(ctx, s.sql(), root, manifest, prepared, &plan, quota)
 		}
 		finish(plan)
 		return report, bundleReportError(e, report)
 	}
-	installed := []string{}
-	err = s.withImmediateTx(ctx, func(tx dependencySQL) error {
+	err := s.withImmediateTx(ctx, func(tx dependencySQL) error {
 		plan, e := buildPortableImportPlan(ctx, tx, archive, options)
 		if e != nil {
 			finish(plan)
@@ -78,10 +117,9 @@ func (s *Store) ImportPortableBundle(ctx context.Context, data []byte, root stri
 			}
 			v := record.entry
 			a := v.Attachment
-			if e = record.prepared.Install(root, a.ID); e != nil {
+			if e = s.InstallAttachment(root, a.ID, record.prepared); e != nil {
 				return e
 			}
-			installed = append(installed, a.ID)
 			_, e = tx.ExecContext(ctx, `INSERT INTO task_attachments(id,task_id,project_id,actor_id,filename,content_type,size_bytes,sha256,width,height,status,caption,commit_sha,build,viewport_width,viewport_height,version,created_at,updated_at,stored_bytes,ready) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`, a.ID, a.TaskID, a.ProjectID, a.ActorID, a.Filename, a.ContentType, a.SizeBytes, a.SHA256, a.Width, a.Height, a.Status, a.Caption, a.CommitSHA, a.Build, a.ViewportWidth, a.ViewportHeight, a.Version, a.CreatedAt, a.UpdatedAt, a.StoredBytes)
 			if e != nil {
 				return e
@@ -94,11 +132,6 @@ func (s *Store) ImportPortableBundle(ctx context.Context, data []byte, root stri
 		finish(plan)
 		return nil
 	})
-	if err != nil {
-		for _, id := range installed {
-			_ = attachments.RemoveObject(root, id)
-		}
-	}
 	return report, bundleReportError(err, report)
 }
 

@@ -5,6 +5,12 @@ User-visible changes after v0.2.2 belong here, newest first. Latest release:
 
 ## Features
 
+- **Work requests and decisions.** On enabled installations, a worker can ask a question, submit evidence for human review or hand over a next step. Reviewers can answer from Work, request changes, accept a result or return a card to the queue. A recovered session cannot silently take over a pending decision.
+- **Safer retries.** Keyed writes store the result with the change. Reopening a saved creation draft after a lost reply can recover the same card. Temporary writer contention, full storage and unavailable storage have distinct guidance.
+- **Installation profiles and claims.** Agents require an explicit server origin. Updated interactive sessions use shorter, renewable claims on supported servers. Existing leases retain their deadlines.
+- **Project limits and urgent work.** Administrators can enable reasoned urgent starts and versioned limit edits separately. Over-limit boards keep their cards. The recovery preview shows the effect of a selected move before it is applied.
+- **Operations.** Work notifications are durable in the inbox. A separately enabled webhook requires user consent. See the [activation and rollback guide](../OVERHAUL_OPERATIONS.md).
+
 - **Focused board column:** one board column is always focused. It grows into
   a grid of full cards, and **In progress** is focused when a board opens and
   is scrolled into view. The other columns keep full cards, with selection,

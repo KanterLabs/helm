@@ -95,7 +95,7 @@ func secretDigest(secret string) string {
 
 // ActiveEmailIntake returns the single active intake, if any.
 func (s *Store) ActiveEmailIntake(ctx context.Context) (EmailIntake, bool, error) {
-	intake, err := emailIntakeFromRow(s.DB.QueryRowContext(ctx, emailIntakeSelect+` WHERE e.status = 'active'`))
+	intake, err := emailIntakeFromRow(s.sql().QueryRowContext(ctx, emailIntakeSelect+` WHERE e.status = 'active'`))
 	if errors.Is(err, sql.ErrNoRows) {
 		return EmailIntake{}, false, nil
 	}
@@ -103,7 +103,7 @@ func (s *Store) ActiveEmailIntake(ctx context.Context) (EmailIntake, bool, error
 }
 
 func (s *Store) GetEmailIntake(ctx context.Context, id string) (EmailIntake, error) {
-	intake, err := emailIntakeFromRow(s.DB.QueryRowContext(ctx, emailIntakeSelect+` WHERE e.id = ?`, id))
+	intake, err := emailIntakeFromRow(s.sql().QueryRowContext(ctx, emailIntakeSelect+` WHERE e.id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return EmailIntake{}, notFound("email intake not found")
 	}
@@ -111,7 +111,7 @@ func (s *Store) GetEmailIntake(ctx context.Context, id string) (EmailIntake, err
 }
 
 func (s *Store) ListEmailIntakes(ctx context.Context) ([]EmailIntake, error) {
-	rows, err := s.DB.QueryContext(ctx, emailIntakeSelect+` ORDER BY e.status = 'active' DESC, e.created_at DESC LIMIT 50`)
+	rows, err := s.sql().QueryContext(ctx, emailIntakeSelect+` ORDER BY e.status = 'active' DESC, e.created_at DESC LIMIT 50`)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func (s *Store) ListEmailIntakes(ctx context.Context) ([]EmailIntake, error) {
 
 // ResolveEmailIntake finds the active intake for the Worker's secret.
 func (s *Store) ResolveEmailIntake(ctx context.Context, secret string) (EmailIntake, error) {
-	intake, err := emailIntakeFromRow(s.DB.QueryRowContext(ctx, emailIntakeSelect+` WHERE e.secret_sha256 = ? AND e.status = 'active'`, secretDigest(secret)))
+	intake, err := emailIntakeFromRow(s.sql().QueryRowContext(ctx, emailIntakeSelect+` WHERE e.secret_sha256 = ? AND e.status = 'active'`, secretDigest(secret)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return EmailIntake{}, notFound("email intake not found")
 	}
@@ -203,7 +203,7 @@ func pruneEmailReceiptsTx(ctx context.Context, tx *sql.Tx, intakeID string) erro
 
 // RecentEmailReceipts lists the newest receipts for an intake.
 func (s *Store) RecentEmailReceipts(ctx context.Context, intakeID string, limit int) ([]EmailReceipt, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT r.id, COALESCE(r.inbox_id, ''), COALESCE(i.name, ''), r.sender, r.subject, r.outcome, COALESCE(r.task_key, ''), COALESCE(p.slug, ''), r.occurrence_count, COALESCE(r.reason, ''), r.received_at
+	rows, err := s.sql().QueryContext(ctx, `SELECT r.id, COALESCE(r.inbox_id, ''), COALESCE(i.name, ''), r.sender, r.subject, r.outcome, COALESCE(r.task_key, ''), COALESCE(p.slug, ''), r.occurrence_count, COALESCE(r.reason, ''), r.received_at
 		FROM email_receipts r LEFT JOIN email_inboxes i ON i.id = r.inbox_id LEFT JOIN projects p ON p.id = i.project_id
 		WHERE r.intake_id = ? AND r.outcome <> 'processing' ORDER BY r.received_at DESC, r.rowid DESC LIMIT ?`, intakeID, limit)
 	if err != nil {

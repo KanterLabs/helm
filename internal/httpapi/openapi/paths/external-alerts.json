@@ -1,0 +1,247 @@
+{
+  "paths": {
+    "/api/v1/external-alerts/subscription": {
+      "get": {
+        "operationId": "getExternalAlertSubscription",
+        "summary": "Get the signed-in person's external alert consent",
+        "description": "External alerts are optional and off unless the operator enables them.\n`available` is false while the channel is disabled or misconfigured;\nnothing is sent then. Bearer tokens are always rejected.\n",
+        "tags": [
+          "Notifications"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "cloudflareAccess": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channel availability and this person's subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalAlertSubscriptionStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "put": {
+        "operationId": "saveExternalAlertSubscription",
+        "summary": "Grant consent or pause or resume personal external alerts",
+        "description": "Send `consent: true` with the current `consent_version` to grant or\nrenew consent. Each grant covers only future requests at the current\ndestination. Changing the destination or terms requires a new grant.\nSend just `paused: true` to mute alerts, including when the channel is\noff or the grant is outdated. Personal pauses suppress queued alerts.\nSend just `paused: false` to resume a current grant on an enabled\nchannel. Pause and resume preserve the grant ID and consent time.\nOn an existing current grant, including `paused` alongside consent\nis treated as a pause or resume for compatibility with older clients.\nReturns `400 consent_required`, `409 external_alerts_disabled`,\n`409 consent_outdated` or `409 conflict` for a missing or stale grant.\n",
+        "tags": [
+          "Notifications"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "cloudflareAccess": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "oneOf": [
+                  {
+                    "required": [
+                      "consent",
+                      "consent_version"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "paused"
+                    ],
+                    "maxProperties": 1
+                  }
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "consent": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "consent_version": {
+                    "type": "integer"
+                  },
+                  "paused": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Channel availability and this person's subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalAlertSubscriptionStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteExternalAlertSubscription",
+        "summary": "Withdraw consent to external alerts",
+        "description": "Always available, including while the channel is off. Deliveries not\nyet handed to a worker are suppressed as `unsubscribed`. A send already\nin progress cannot be recalled.\n",
+        "tags": [
+          "Notifications"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "cloudflareAccess": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Channel availability and this person's subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalAlertSubscriptionStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/external-alerts/links/{delivery}": {
+      "get": {
+        "operationId": "resolveExternalAlertLink",
+        "summary": "Exchange an alert link for the card route",
+        "description": "An alert carries the opaque application link `/alerts/{delivery}`.\nAfter the normal session gate this route checks that the caller is the\noriginal recipient and still has access to the project. Every refusal\nis the same 404. Possessing a link grants nothing.\n",
+        "tags": [
+          "Notifications"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "cloudflareAccess": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "delivery",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Same-origin route of the card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "path",
+                    "request_state"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "example": "/p/roadmap/tasks/APP-42"
+                    },
+                    "request_state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "resolved",
+                        "unknown"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    }
+  }
+}

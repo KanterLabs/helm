@@ -88,7 +88,7 @@ func (s *Store) FinishLunaRun(ctx context.Context, id string, input LunaRunFinis
 	detail = truncateLunaRunText(detail, 500)
 	threadID := truncateLunaRunText(strings.TrimSpace(input.ThreadID), 200)
 	turnID := truncateLunaRunText(strings.TrimSpace(input.TurnID), 200)
-	_, err := s.DB.ExecContext(ctx, `UPDATE luna_runs SET outcome=?,thread_id=?,turn_id=?,duration_ms=?,output_bytes=?,detail=?,completed_at=? WHERE id=? AND outcome='running'`,
+	_, err := s.sql().ExecContext(ctx, `UPDATE luna_runs SET outcome=?,thread_id=?,turn_id=?,duration_ms=?,output_bytes=?,detail=?,completed_at=? WHERE id=? AND outcome='running'`,
 		strings.TrimSpace(input.Outcome), threadID, turnID, duration, outputBytes, detail, now(), id)
 	return err
 }
@@ -107,7 +107,7 @@ func (s *Store) ListLunaRuns(ctx context.Context, actorID string, limit int) ([]
 	} else if limit > 100 {
 		limit = 100
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,actor_id,project_id,project_key,feature,outcome,model,effort,thread_id,turn_id,duration_ms,output_bytes,detail,started_at,completed_at FROM luna_runs WHERE actor_id=? ORDER BY started_at DESC,id DESC LIMIT ?`, actorID, limit)
+	rows, err := s.sql().QueryContext(ctx, `SELECT id,actor_id,project_id,project_key,feature,outcome,model,effort,thread_id,turn_id,duration_ms,output_bytes,detail,started_at,completed_at FROM luna_runs WHERE actor_id=? ORDER BY started_at DESC,id DESC LIMIT ?`, actorID, limit)
 	if err != nil {
 		return nil, err
 	}

@@ -81,7 +81,7 @@ func (s *Store) transitionTask(ctx context.Context, id, actorID string, expected
 					return claimErr
 				}
 				if version == expected && !active {
-					return forbidden("an active claim owned by this actor is required")
+					return ErrClaimLost
 				}
 			}
 			return conflict("task has changed", map[string]any{"current": current})

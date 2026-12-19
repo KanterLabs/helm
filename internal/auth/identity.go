@@ -1,6 +1,9 @@
 package auth
 
 import (
+	"errors"
+	"net/http"
+
 	"github.com/KanterLabs/helm/internal/store"
 )
 
@@ -56,4 +59,35 @@ func (i Identity) IsWorkspaceMember() bool {
 
 func (i Identity) IsAdmin() bool {
 	return i.Actor.DisabledAt == nil && !i.IsToken && i.Actor.Kind == "human" && (i.DevelopmentBypass || store.IsWorkspaceAdminRole(i.Actor.WorkspaceRole))
+}
+
+// ForWrite reloads local grants under a writer lock. External assertions have
+// already been verified on request admission and never do network I/O here.
+func (i Identity) ForWrite(st *store.Store, r *http.Request) (Identity, error) {
+	var err error
+	switch {
+	case i.IsToken:
+		i.Token, err = st.RecheckToken(r.Context(), i.Token.Token.ID, i.Actor.ID)
+		i.Actor = i.Token.Actor
+	case i.SessionID != "":
+		cookie, e := r.Cookie(sessionCookie)
+		if e != nil {
+			return Identity{}, store.ErrForbidden
+		}
+		var session store.Session
+		i.Actor, session, err = st.SessionForToken(r.Context(), cookie.Value)
+		i.SessionID = session.ID
+	default:
+		i.Actor, err = st.GetActor(r.Context(), i.Actor.ID)
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return Identity{}, store.ErrForbidden
+	}
+	if err != nil {
+		return Identity{}, err
+	}
+	if !i.IsWorkspaceMember() {
+		return Identity{}, store.ErrForbidden
+	}
+	return i, nil
 }

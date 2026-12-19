@@ -68,6 +68,16 @@ The primary metric families are:
 | `helm_database_page_usage_ratio` | SQLite pages used divided by the configured page ceiling. |
 | `helm_agent_mutations_total` | Agent mutation attempts, successes, failures, and limit rejections. |
 | `helm_agent_mutation_pressure_ratio` | Limit rejections divided by observed agent mutation attempts. |
+| `helm_idempotency_total` | Shared keyed write outcomes, grouped as committed, replayed, mismatch, failed or receipt_failed. |
+| `helm_storage_failures_total` | Busy, full and unavailable storage responses. |
+| `helm_database_capacity_known` | Require a value of 1 before interpreting page and WAL measurements. |
+| `helm_database_reusable_pages`, `helm_database_available_pages` | Free pages inside the allocated file and total write headroom including those pages. |
+| `helm_database_disk_available_bytes` | Free bytes on the database filesystem when measurable. |
+| `helm_database_table_bytes`, `helm_database_table_sample_timestamp_seconds` | Table allocation excluding secondary indexes, sampled on private scrapes at most once per five minutes. |
+| `helm_claim_renewals_total`, `helm_claim_losses_total` | HTTP renewal outcomes including replays and writes refused for a lost claim or superseded session. |
+| `helm_work_requests_open` | Pending review, waiting and continuation requests. |
+| `helm_work_claim_deadlines_reminded`, `helm_work_claim_deadlines_overdue`, `helm_work_claim_reminder_lag_seconds` | Current reminders sent or outstanding and age of the oldest due reminder. |
+| `helm_external_alert_deliveries`, `helm_external_alert_oldest_waiting_seconds` | Delivery records by outcome and age of the oldest pending or in-flight delivery. Present when the operator enables the channel and sampling succeeds. Missing samples are unknown. |
 
 All labels are bounded enums or finite route templates. Task and project
 references are replaced with `:task` and `:project`; unknown API paths collapse
@@ -87,6 +97,19 @@ the scrape interval and workload after collecting a week of normal traffic.
 | Database contention | `rate(helm_database_lock_latency_seconds_sum[5m]) / rate(helm_database_lock_latency_seconds_count[5m]) > 0.25` or any lock errors | Inspect the writer workload and free capacity. Allow blocked writes to drain, verify WAL growth, and use the backup/runbook before any repair. |
 | Capacity | `helm_database_page_usage_ratio > 0.8`, WAL > 48 MiB, or free bytes < 64 MiB | Stop bulk/agent mutations, take a verified backup, compact or expand the explicitly configured data volume, then re-check `/readyz`. The readiness gate uses SQLite's live page ceiling and journal-size limit; it does not impose a second arbitrary database-byte cutoff. Never delete the database as a first response. |
 | Readiness | `/readyz` is 503 for 2 consecutive scrapes | Read each failed check. For schema/migration, deploy the matching binary through the migration preflight path; for storage, repair capacity/permissions; for lock failures, drain the writer and preserve the database. |
+
+## Storage growth
+
+Helm applies a 512 MiB page budget on every SQLite connection using the file's actual page size. A larger retained file remains readable and SQLite reports its effective limit. Additional filesystem space alone cannot raise the page ceiling. Readiness distinguishes an allocated page from one available for reuse. It warns at 80% page allocation or 48 MiB WAL and fails on unavailable capacity, exhausted pages with no reusable pages, a WAL at its configured limit or less than 64 MiB free disk.
+
+Use [the offline storage report](../deploy/helm-storage-report.py) with a fresh private Prometheus scrape from one instance. Keep the file timestamp intact. Provide a local backup directory to include the aggregate size of regular files, counted once per inode. The report omits filenames, follows no backup symlinks and returns null when a measurement is unavailable.
+
+```sh
+python3 deploy/helm-storage-report.py today.prom --backups /var/lib/roadmap/backups \
+  --previous two-days-ago.json --previous yesterday.json > today.json
+```
+
+For the first observation omit both previous reports. Growth compares the oldest included sample with the current one for receipts, events, notifications, progress and backups. A linear estimate of page days remaining requires at least three distinct samples spanning 48 hours, an unchanged ceiling and positive net consumption. The result records the sampling window and says nothing about the date the underlying volume may fill. Keep backup and database retention unchanged while investigating [write failures](WRITE_RECOVERY.md).
 
 ## Structured application logs
 

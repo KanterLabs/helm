@@ -73,7 +73,7 @@ func (s *Store) listIntake(ctx context.Context, filter IntakeFilter, cursor inta
 	}
 	query = `SELECT ` + taskColumns + query + ` ORDER BY t.created_at,t.id LIMIT ?`
 	args = append(args, filter.Limit+1)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -112,6 +112,6 @@ func (s *Store) listIntake(ctx context.Context, filter IntakeFilter, cursor inta
 func (s *Store) CountIntake(ctx context.Context, filter IntakeFilter) (IntakeCounts, error) {
 	query, args := intakeScope(filter)
 	var counts IntakeCounts
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(1),COALESCE(SUM(CASE WHEN `+intakeNeedsTriage+` THEN 1 ELSE 0 END),0)`+query, args...).Scan(&counts.All, &counts.NeedsTriage)
+	err := s.sql().QueryRowContext(ctx, `SELECT COUNT(1),COALESCE(SUM(CASE WHEN `+intakeNeedsTriage+` THEN 1 ELSE 0 END),0)`+query, args...).Scan(&counts.All, &counts.NeedsTriage)
 	return counts, err
 }

@@ -37,7 +37,7 @@
       "patch": {
         "operationId": "updateNotificationPreferences",
         "summary": "Update notification preferences",
-        "description": "Partial update of assignment, mention, blocker, and state-change categories.",
+        "description": "Partial update of assignment, mention, blocker, work request, and state-change categories.",
         "tags": [
           "Notifications"
         ],

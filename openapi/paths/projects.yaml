@@ -154,8 +154,10 @@ paths:
         enforce their declared length and format constraints.
         Project keys and slugs remain stable unless explicitly changed in the
         request. Archive/restore preserves both identifiers. Send the
-        optional If-Match header with the last observed ETag to make an admin
-        edit conflict-safe; stale guarded edits return 409.
+        last observed ETag in If-Match for conflict detection. Stale edits return 409.
+        Changing active_task_limit requires a human workspace administrator,
+        capacity_configurable, a nonblank capacity_reason and If-Match. A lower
+        limit never moves or cancels existing tasks. New entries require a free slot.
       tags:
         - Projects
       parameters:
@@ -199,6 +201,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "413":
           $ref: "#/components/responses/RequestTooLarge"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":

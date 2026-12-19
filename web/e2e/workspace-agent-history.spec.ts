@@ -38,6 +38,8 @@ test('agent history counts a handoff once and attributes completion to the human
   await page.goto('/p/' + p.slug + '/roadmap');
   await page.getByRole('button', { name: 'Agent history', exact: true }).click();
   const row = page.getByRole('row').filter({ hasText: agent.name });
-  await expect(row.getByRole('cell')).toHaveText(['0', '1', '1', '0', '0s']);
-  await evidence(page, info, 'recorded-handoff', { counts: await row.getByRole('cell').allTextContents() });
+  await expect(page.getByRole('columnheader', { name: 'Accepted (recorded)' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Accepted (estimated)' })).toBeVisible();
+  await expect(row.getByRole('cell')).toHaveText(['0', '1', '0', '1', '0', '0s']);
+  await evidence(page, info, 'legacy-handoff-estimate', { counts: await row.getByRole('cell').allTextContents() });
 });

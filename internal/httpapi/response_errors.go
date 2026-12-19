@@ -5,9 +5,37 @@ import (
 	"errors"
 	"github.com/KanterLabs/helm/internal/auth"
 	"github.com/KanterLabs/helm/internal/store"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 	"net/http"
 	"strings"
+	"syscall"
 )
+
+// Report only bounded error categories. SQLite extended result codes carry
+// their primary code in the low byte. Driver text may contain private data.
+func (s *Server) writeStorageError(w http.ResponseWriter, err error) bool {
+	var cause *sqlite.Error
+	code := 0
+	if errors.As(err, &cause) {
+		code = cause.Code() & 0xff
+	}
+	switch {
+	case code == sqlite3.SQLITE_BUSY || code == sqlite3.SQLITE_LOCKED:
+		s.metricsValue().recordStorageFailure("busy")
+		w.Header().Set("Retry-After", "1")
+		s.writeError(w, http.StatusServiceUnavailable, "storage_busy", "Storage is busy. Retry the same operation after one second.", map[string]any{"retryable": true})
+	case code == sqlite3.SQLITE_FULL || errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT):
+		s.metricsValue().recordStorageFailure("full")
+		s.writeError(w, http.StatusInsufficientStorage, "storage_full", "Storage is full. Ask the operator to check the database page limit and free disk space before retrying.", map[string]any{"retryable": false})
+	case code == sqlite3.SQLITE_IOERR || code == sqlite3.SQLITE_CANTOPEN || code == sqlite3.SQLITE_READONLY || errors.Is(err, syscall.EROFS) || errors.Is(err, syscall.EIO):
+		s.metricsValue().recordStorageFailure("unavailable")
+		s.writeError(w, http.StatusInternalServerError, "storage_unavailable", "Storage is unavailable. Ask the operator to check disk health and database permissions before retrying.", map[string]any{"retryable": false})
+	default:
+		return false
+	}
+	return true
+}
 
 func (s *Server) writeStoreError(w http.ResponseWriter, err error) {
 	s.writeStoreErrorForIdentity(w, auth.Identity{}, err)
@@ -19,11 +47,19 @@ func (s *Server) writeStoreError(w http.ResponseWriter, err error) {
 // current task snapshot is reduced to retry metadata so read-protected task
 // fields cannot be used as a side channel.
 func (s *Server) writeStoreErrorForIdentity(w http.ResponseWriter, identity auth.Identity, err error) {
-	if err == nil {
+	if err == nil || s.writeStorageError(w, err) {
 		return
+	}
+	if errors.Is(err, store.ErrClaimLost) || errors.Is(err, store.ErrAdmissionLost) {
+		metrics := s.metricsValue()
+		metrics.mu.Lock()
+		metrics.claimLosses++
+		metrics.mu.Unlock()
 	}
 	status, code, message, details := http.StatusInternalServerError, "internal_error", "internal server error", any(map[string]any{})
 	switch {
+	case strings.Contains(err.Error(), "work_request_pending"):
+		status, code, message = http.StatusConflict, "work_request_pending", "Answer or decide the open work request first."
 	case errors.Is(err, store.ErrDependencySelfReference):
 		status, code, message = http.StatusBadRequest, "dependency_self_reference", err.Error()
 	case errors.Is(err, store.ErrDependencyCrossProject):

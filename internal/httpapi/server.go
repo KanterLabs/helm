@@ -56,6 +56,8 @@ type Server struct {
 	// activitySignal runs the neglect-signal projector between
 	// StartTaskActivitySignalProjector and graceful shutdown.
 	activitySignal taskActivitySignalRuntime
+	// externalAlerts is the optional, off-by-default outbound alert channel.
+	externalAlerts externalAlertsRuntime
 }
 
 type CodexAccountService interface {

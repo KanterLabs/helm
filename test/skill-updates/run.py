@@ -8,6 +8,7 @@ state or trust configuration can be replaced; hook entries can be duplicated.
 No live service, real credential, global Git config or actual Codex home is used.
 """
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -15,6 +16,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import sys
+
+from client_workflow import Client, Fixture, start
+from installed_profiles import exercise
+from loopback_proxy import exercise as check_proxy
 
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / 'skills/helm'
@@ -31,24 +37,36 @@ def run(command, *, cwd=None, env=None, payload=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--receipt', type=Path, required=True)
+    parser.add_argument('--previous-revision', default='origin/main', help='Older installed client for upgrade coverage')
+    parser.add_argument('--candidate', type=Path, help='Also upgrade an actively admitted older client on this server')
+    parser.add_argument('--fixture-source', action='store_true', help='Publish the current skill to a disposable local repository')
+    parser.add_argument('--rollback-package', type=Path, help='Save a verified client-only backup at a new path')
     args = parser.parse_args()
     real_git = shutil.which('git')
     assert real_git
-    with tempfile.TemporaryDirectory(prefix='helm-skill-update-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='helm-skill-update-') as temporary, ExitStack() as cleanup:
         root = Path(temporary)
         source_repo = root / 'source'
-        # Reuse existing, normally committed repository history. Creating fresh
-        # fixture commits would re-stage grandfathered large files and invoke
-        # unrelated global commit hooks; no hook is disabled or bypassed here.
+        # The remote, index and all new objects belong to this fixture.
         run([real_git, 'clone', '--quiet', '--bare', '--shared', str(REPO), str(source_repo)])
-        old_revision = run([real_git, 'rev-parse', 'origin/main'], cwd=REPO).strip()
+        old_revision = run([real_git, 'rev-parse', '--verify', '--end-of-options', args.previous_revision + '^{commit}'], cwd=REPO).strip()
         new_revision = run([real_git, 'rev-parse', 'HEAD'], cwd=REPO).strip()
-        assert old_revision != new_revision, 'commit the reviewed skill change before the publication rehearsal'
+        if args.fixture_source:
+            isolated = dict(PATH=os.environ['PATH'], HOME=str(root), GIT_DIR=str(source_repo),
+                            GIT_INDEX_FILE=str(root / 'index'), GIT_WORK_TREE=str(root / 'package'),
+                            GIT_AUTHOR_NAME='Helm fixture', GIT_COMMITTER_NAME='Helm fixture',
+                            GIT_AUTHOR_EMAIL='fixture@example.invalid', GIT_COMMITTER_EMAIL='fixture@example.invalid')
+            checkout = root / 'package'
+            shutil.copytree(SOURCE, checkout / 'skills/helm', ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.source-revision'))
+            run([real_git, 'add', '--', 'skills/helm'], cwd=checkout, env=isolated)
+            tree = run([real_git, 'write-tree'], cwd=checkout, env=isolated).strip()
+            new_revision = run([real_git, 'commit-tree', tree, '-m', 'Isolated package rehearsal'], cwd=checkout, env=isolated).strip()
+        assert old_revision != new_revision, 'use --fixture-source to rehearse a pending skill change'
         run([real_git, '--git-dir', str(source_repo), 'update-ref', 'refs/heads/main', old_revision])
         bootstrap = root / 'bootstrap'
         bootstrap.mkdir()
         for name in ['update_skill.py', 'install_hooks.py']:
-            raw = subprocess.check_output([real_git, 'show', f'origin/main:skills/helm/scripts/{name}'], cwd=REPO)
+            raw = subprocess.check_output([real_git, 'show', f'{old_revision}:skills/helm/scripts/{name}'], cwd=REPO)
             (bootstrap / name).write_bytes(raw)
         git_config = root / 'gitconfig'
         git_config.write_text(f'[url "{source_repo.as_uri()}"]\n\tinsteadOf = {REMOTE}\n[protocol "file"]\n\tallow = always\n')
@@ -73,20 +91,37 @@ def main():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(contents)
             path.chmod(0o600)
-        # Configure test transport and credential location without repurposing
-        # HOME or CODEX_HOME, or inheriting real agent/service credentials.
+        # Only synthetic paths and test credentials enter this installation.
         env = {'PATH': str(wrapper_dir) + ':' + os.environ.get('PATH', '/usr/bin:/bin'),
                'GIT_CONFIG_GLOBAL': str(git_config), 'GIT_CONFIG_NOSYSTEM': '1',
                'PYTHONDONTWRITEBYTECODE': '1', 'HELM_CONFIG': str(root / 'credentials.json')}
+        env['HOME'] = str(root)
         updater = bootstrap / 'update_skill.py'
         first = json.loads(run(['python3', str(updater), '--target', str(target)], env=env))
         assert first == {'updated': True, 'revision': old_revision}
+        if args.candidate:
+            project_home = root / 'mixed-server'
+            project_home.mkdir()
+            fixture = cleanup.enter_context(Fixture(project_home).server(args.candidate.resolve(), workflow=True))
+            project = fixture.project('MIX')
+            token = fixture.token(fixture.agent('Legacy client', [project]), [project])
+            legacy = Client(target, project_home, fixture.url, token)
+            key = start(legacy, project)['key']
+            handed = legacy.invoke('progress', '--task', key, '--state', 'handoff', '--next', 'Review fixture',
+                                   '--message', 'Old client handoff')
+            assert handed['task'].get('claimed_by'), 'old handoff must retain its original claim'
+            deadline = handed['task']['claim_expires_at']
         installed_updater = target / 'scripts/update_skill.py'
         before_hooks = hooks.read_bytes()
         before_script = hashlib.sha256((target / 'scripts/helm_hook.py').read_bytes()).hexdigest()
         run([real_git, '--git-dir', str(source_repo), 'update-ref', 'refs/heads/main', new_revision, old_revision])
         second = json.loads(run(['python3', str(installed_updater), '--target', str(target)], env=env))
         assert second == {'updated': True, 'revision': new_revision}
+        if args.candidate:
+            assert key in json.dumps(legacy.invoke(event='SessionStart'))
+            assert fixture.call('GET', '/tasks/' + key).expect(200)['claim_expires_at'] == deadline
+            assert not legacy.invoke('release', '--task', key)['task'].get('claimed_by')
+            assert key not in json.dumps(legacy.invoke(event='SessionStart'))
         assert hooks.read_bytes() == before_hooks
         assert hashlib.sha256((target / 'scripts/helm_hook.py').read_bytes()).hexdigest() != before_script
         for path, contents in protected.items():
@@ -107,6 +142,23 @@ def main():
                                      env=env, payload='{"hook_event_name":"SessionStart"}'))
         assert isinstance(hook_result, dict)
         assert 'Focus discovery' in hook_result['hookSpecificOutput']['additionalContext']
+        assert (target / '.source-revision').read_text().strip() == new_revision
+        profiles = root / 'profile-tests'
+        profiles.mkdir()
+        profile_results = exercise(target, profiles)
+        proxy_results = check_proxy(target, root)
+        backup = root / 'backup/helm'
+        shutil.copytree(target, backup)
+        # Restore a safe package from a complete backup, with the on-disk
+        # version marker and split modules, in another disposable installation.
+        restore = root / 'restore/skills/helm'
+        shutil.copytree(backup, restore)
+        offline = dict(PATH=os.environ['PATH'], HOME=str(root), PYTHONDONTWRITEBYTECODE='1', HELM_TOKEN='offline-probe')
+        check = subprocess.run([sys.executable, str(restore / 'scripts/helm.py'), 'config-check'], env=offline, text=True, capture_output=True)
+        assert check.returncode == 1 and 'HELM_URL' in check.stderr
+        assert (restore / '.source-revision').read_text().strip() == new_revision
+        if args.rollback_package:
+            shutil.copytree(backup, args.rollback_package)
         trace.write_text('')
         third = json.loads(run(['python3', str(installed_updater), '--target', str(target)], env=env))
         assert third == {'updated': False, 'revision': new_revision}
@@ -114,6 +166,9 @@ def main():
         assert len(invocations) == 1 and invocations[0][0] == 'ls-remote', invocations
         assert hooks.read_bytes() == before_hooks
         result = dict(result='passed',old_updater_installs_new_package=True,
+                      fixture_source=args.fixture_source,installed_revision=new_revision,
+                      previous_revision=old_revision,legacy_claim_preserved_and_released=bool(args.candidate),
+                      complete_offline_rollback_verified=True, profile_checks=profile_results, loopback=proxy_results,
                       copied_helper_modules=len(source_modules),image_commands_import=True,
                       hook_script_updated=True,hook_configuration_preserved=True,
                       focus_commands_import=True,fresh_session_focus_reminder=True,

@@ -13,7 +13,7 @@ type LabelInput struct {
 }
 
 func (s *Store) ListLabels(ctx context.Context, projectID string) ([]Label, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, project_id, name, color, created_at, updated_at FROM labels WHERE project_id=? ORDER BY lower(name), id`, projectID)
+	rows, err := s.sql().QueryContext(ctx, `SELECT id, project_id, name, color, created_at, updated_at FROM labels WHERE project_id=? ORDER BY lower(name), id`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +42,7 @@ func (s *Store) ListLabelsPage(ctx context.Context, projectID string, limit, off
 	if offset < 0 {
 		offset = 0
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, project_id, name, color, created_at, updated_at FROM labels WHERE project_id=? ORDER BY lower(name), id LIMIT ? OFFSET ?`, projectID, limit+1, offset)
+	rows, err := s.sql().QueryContext(ctx, `SELECT id, project_id, name, color, created_at, updated_at FROM labels WHERE project_id=? ORDER BY lower(name), id LIMIT ? OFFSET ?`, projectID, limit+1, offset)
 	if err != nil {
 		return nil, false, err
 	}
@@ -90,13 +90,13 @@ func (s *Store) CreateLabel(ctx context.Context, projectID string, input LabelIn
 	if err != nil {
 		return Label{}, err
 	}
-	row := s.DB.QueryRowContext(ctx, `SELECT id, project_id, name, color, created_at, updated_at FROM labels WHERE id=?`, id)
+	row := s.sql().QueryRowContext(ctx, `SELECT id, project_id, name, color, created_at, updated_at FROM labels WHERE id=?`, id)
 	return labelFromRow(row)
 }
 
 func (s *Store) DeleteLabel(ctx context.Context, id, actorID string) error {
 	var projectID string
-	if err := s.DB.QueryRowContext(ctx, `SELECT project_id FROM labels WHERE id=?`, id).Scan(&projectID); errors.Is(err, sql.ErrNoRows) {
+	if err := s.sql().QueryRowContext(ctx, `SELECT project_id FROM labels WHERE id=?`, id).Scan(&projectID); errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	} else if err != nil {
 		return err
@@ -127,7 +127,7 @@ func (s *Store) ListCommentsPage(ctx context.Context, taskID string, limit, offs
 	if limit > 200 {
 		limit = 200
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, task_id, actor_id, body, version, created_at, updated_at, deleted_at FROM comments WHERE task_id=? AND deleted_at IS NULL ORDER BY created_at, id LIMIT ? OFFSET ?`, taskID, limit+1, offset)
+	rows, err := s.sql().QueryContext(ctx, `SELECT id, task_id, actor_id, body, version, created_at, updated_at, deleted_at FROM comments WHERE task_id=? AND deleted_at IS NULL ORDER BY created_at, id LIMIT ? OFFSET ?`, taskID, limit+1, offset)
 	if err != nil {
 		return nil, false, err
 	}
@@ -167,7 +167,7 @@ func (s *Store) CreateCommentWithAttachments(ctx context.Context, taskID, actorI
 		return Comment{}, invalid("comment is too long", nil)
 	}
 	var projectID string
-	if err := s.DB.QueryRowContext(ctx, `SELECT project_id FROM tasks WHERE id=? AND deleted_at IS NULL`, taskID).Scan(&projectID); errors.Is(err, sql.ErrNoRows) {
+	if err := s.sql().QueryRowContext(ctx, `SELECT project_id FROM tasks WHERE id=? AND deleted_at IS NULL`, taskID).Scan(&projectID); errors.Is(err, sql.ErrNoRows) {
 		return Comment{}, notFound("task not found")
 	} else if err != nil {
 		return Comment{}, err
@@ -206,7 +206,7 @@ func scanComment(scanner interface{ Scan(...any) error }) (Comment, error) {
 // like a missing resource to callers; the immutable comment.deleted event is
 // the retained audit representation.
 func (s *Store) GetComment(ctx context.Context, commentID string) (Comment, error) {
-	row := s.DB.QueryRowContext(ctx, `SELECT id, task_id, actor_id, body, version, created_at, updated_at, deleted_at FROM comments WHERE id=? AND deleted_at IS NULL`, commentID)
+	row := s.sql().QueryRowContext(ctx, `SELECT id, task_id, actor_id, body, version, created_at, updated_at, deleted_at FROM comments WHERE id=? AND deleted_at IS NULL`, commentID)
 	comment, err := scanComment(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Comment{}, notFound("comment not found")

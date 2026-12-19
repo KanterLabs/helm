@@ -103,7 +103,7 @@ func (s *Store) CreateEmailInbox(ctx context.Context, input EmailInboxInput, act
 }
 
 func (s *Store) GetEmailInbox(ctx context.Context, id string) (EmailInbox, error) {
-	inbox, err := emailInboxFromRow(s.DB.QueryRowContext(ctx, emailInboxSelect+` WHERE i.id = ?`, id))
+	inbox, err := emailInboxFromRow(s.sql().QueryRowContext(ctx, emailInboxSelect+` WHERE i.id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return EmailInbox{}, notFound("inbox not found")
 	}
@@ -112,7 +112,7 @@ func (s *Store) GetEmailInbox(ctx context.Context, id string) (EmailInbox, error
 
 // ListEmailInboxes returns enabled inboxes first, newest first.
 func (s *Store) ListEmailInboxes(ctx context.Context) ([]EmailInbox, error) {
-	rows, err := s.DB.QueryContext(ctx, emailInboxSelect+` ORDER BY i.disabled_at IS NOT NULL, i.created_at DESC, i.id LIMIT 200`)
+	rows, err := s.sql().QueryContext(ctx, emailInboxSelect+` ORDER BY i.disabled_at IS NOT NULL, i.created_at DESC, i.id LIMIT 200`)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +130,7 @@ func (s *Store) ListEmailInboxes(ctx context.Context) ([]EmailInbox, error) {
 
 // ResolveEmailInbox finds the enabled inbox for an address tag.
 func (s *Store) ResolveEmailInbox(ctx context.Context, tag string) (EmailInbox, error) {
-	inbox, err := emailInboxFromRow(s.DB.QueryRowContext(ctx, emailInboxSelect+` WHERE i.tag = ? AND i.disabled_at IS NULL`, strings.ToLower(tag)))
+	inbox, err := emailInboxFromRow(s.sql().QueryRowContext(ctx, emailInboxSelect+` WHERE i.tag = ? AND i.disabled_at IS NULL`, strings.ToLower(tag)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return EmailInbox{}, notFound("inbox not found")
 	}

@@ -15,6 +15,8 @@ import { friendlyError, toast } from './feedback';
 import { startPolling } from './live/polling';
 import { clearSavedBoards, enterOffline } from './offline';
 import { loadProjects } from './projects';
+import { resolveExternalAlertLink } from './externalAlertLink';
+import { clearAllReviewDrafts } from './reviewDrafts';
 import { admin } from './state/admin.svelte';
 import { beta } from './state/beta.svelte';
 import { board } from './state/board.svelte';
@@ -165,6 +167,9 @@ export async function finishAuthentication() {
   // Beta controls are an optional owner-only enhancement. Probe after auth
   // without delaying the normal project/board bootstrap path.
   void loadBetaBuilds({ initial: true });
+  // An opaque alert link is exchanged for its card route before routing.
+  await resolveExternalAlertLink();
+  if (session.sessionGeneration !== requestedSession || !session.user) return;
   await loadProjects();
   if (session.sessionGeneration !== requestedSession || !session.user) return;
   startPolling();
@@ -204,6 +209,9 @@ export async function logout() {
     toast('info', 'Finish or retry the pending submission before signing out.');
     return;
   }
+  // A deliberate sign-out ends this tab's draft and retry history, even if
+  // the logout request fails. An expired session can still be reauthenticated.
+  clearAllReviewDrafts();
   await resetSessionWorkspace();
   try {
     await api.authLogout();

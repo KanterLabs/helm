@@ -310,6 +310,11 @@
                   "name": "helm",
                   "version": "v1",
                   "agent_work_admission": true,
+                  "atomic_task_creation": true,
+                  "agent_workflow_supported": true,
+                  "agent_workflow_v2": false,
+                  "agent_priority_v2": false,
+                  "configurable_capacity": false,
                   "revision": "0123456789abcdef0123456789abcdef01234567"
                 }
               }

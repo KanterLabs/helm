@@ -58,8 +58,8 @@ func (s *Server) taskMove(w http.ResponseWriter, r *http.Request, identity auth.
 		return
 	}
 
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		moved, moveErr := s.Store.MoveTask(r.Context(), current.ID, input, version, identity.Actor.ID)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		moved, moveErr := st.MoveTask(r.Context(), current.ID, input, version, identity.Actor.ID)
 		if moveErr != nil {
 			return 0, nil, "", moveErr
 		}

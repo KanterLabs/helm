@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"github.com/KanterLabs/helm/internal/auth"
+	"github.com/KanterLabs/helm/internal/store"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,7 +18,7 @@ func (s *Server) comments(w http.ResponseWriter, r *http.Request, identity auth.
 			return
 		}
 	}
-	task, err := s.Store.ResolveTaskReference(r.Context(), taskID)
+	task, err := s.Store.ResolveTaskLocation(r.Context(), taskID)
 	if err != nil {
 		s.writeStoreError(w, err)
 		return
@@ -53,8 +54,8 @@ func (s *Server) comments(w http.ResponseWriter, r *http.Request, identity auth.
 			writeTaskInputError(w, err)
 			return
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			comment, err := s.Store.CreateCommentWithAttachments(r.Context(), taskID, identity.Actor.ID, body, attachmentIDs, !identity.IsToken && identity.Actor.Admin)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			comment, err := st.CreateCommentWithAttachments(r.Context(), taskID, identity.Actor.ID, body, attachmentIDs, !identity.IsToken && identity.Actor.Admin)
 			if err != nil {
 				return 0, nil, "", err
 			}
@@ -74,7 +75,7 @@ func (s *Server) commentMutation(w http.ResponseWriter, r *http.Request, identit
 		if !requireScope(w, identity, "tasks:read") {
 			return
 		}
-		task, err := s.Store.ResolveTaskReference(r.Context(), taskReference)
+		task, err := s.Store.ResolveTaskLocation(r.Context(), taskReference)
 		if err != nil {
 			s.writeStoreError(w, err)
 			return
@@ -111,7 +112,7 @@ func (s *Server) commentMutation(w http.ResponseWriter, r *http.Request, identit
 	if s.idempotencyReplay(w, r, identity) {
 		return
 	}
-	task, err := s.Store.ResolveTaskReference(r.Context(), taskReference)
+	task, err := s.Store.ResolveTaskLocation(r.Context(), taskReference)
 	if err != nil {
 		s.writeStoreError(w, err)
 		return
@@ -122,8 +123,8 @@ func (s *Server) commentMutation(w http.ResponseWriter, r *http.Request, identit
 	}
 	allowAdmin := !identity.IsToken && identity.Actor.Admin
 	if r.Method == http.MethodDelete {
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			if err := s.Store.DeleteComment(r.Context(), task.ID, commentID, identity.Actor.ID, version, allowAdmin); err != nil {
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			if err := st.DeleteComment(r.Context(), task.ID, commentID, identity.Actor.ID, version, allowAdmin); err != nil {
 				return 0, nil, "", err
 			}
 			return http.StatusNoContent, nil, `"v` + strconv.FormatInt(version+1, 10) + `"`, nil
@@ -135,8 +136,8 @@ func (s *Server) commentMutation(w http.ResponseWriter, r *http.Request, identit
 		writeTaskInputError(w, err)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		comment, err := s.Store.UpdateComment(r.Context(), task.ID, commentID, identity.Actor.ID, body, version, allowAdmin)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		comment, err := st.UpdateComment(r.Context(), task.ID, commentID, identity.Actor.ID, body, version, allowAdmin)
 		if err != nil {
 			return 0, nil, "", err
 		}

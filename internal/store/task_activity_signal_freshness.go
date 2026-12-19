@@ -47,7 +47,7 @@ func (p TaskActivitySignalProgress) Reached(cursor int64) bool {
 func (s *Store) TaskActivitySignalProgress(ctx context.Context) (TaskActivitySignalProgress, error) {
 	var processed, seeded sql.NullInt64
 	var progress TaskActivitySignalProgress
-	err := s.DB.QueryRowContext(ctx, `SELECT (SELECT COALESCE(MAX(cursor), 0) FROM events), p.event_cursor, p.seeded_version
+	err := s.sql().QueryRowContext(ctx, `SELECT (SELECT COALESCE(MAX(cursor), 0) FROM events), p.event_cursor, p.seeded_version
 		FROM (SELECT 1) LEFT JOIN task_activity_signal_projection p ON p.id=1`).Scan(&progress.High, &processed, &seeded)
 	if err != nil {
 		return TaskActivitySignalProgress{}, err
@@ -117,7 +117,7 @@ func (s *Store) TaskActivitySignalUnprocessed(ctx context.Context, processed int
 			args = append(args, id)
 		}
 		args = append(args, TaskActivityClassificationVersion, processed)
-		rows, err := s.DB.QueryContext(ctx, `SELECT t.id FROM tasks t WHERE t.id IN (?`+strings.Repeat(",?", len(chunk)-1)+`)
+		rows, err := s.sql().QueryContext(ctx, `SELECT t.id FROM tasks t WHERE t.id IN (?`+strings.Repeat(",?", len(chunk)-1)+`)
 			AND (`+taskActivitySignalMissingRow+` OR EXISTS (SELECT 1 FROM events e WHERE e.task_id=t.id AND e.cursor > ?))`, args...)
 		if err != nil {
 			return nil, err

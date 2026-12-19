@@ -1,6 +1,7 @@
 import type { Actor, ChecklistCompletionPolicy, Label, Priority, SemanticState } from './core';
 import type { AlertSource, TicketMembership } from './tickets';
 import type { ReleaseReference } from './releases';
+import type { WorkStatus } from './workStatus';
 
 export type TaskKind = 'task' | 'bug';
 
@@ -228,6 +229,8 @@ export interface Task {
   comment_count?: number;
   /** Structured progress published by the current agent, when present. */
   agent_work?: AgentWork | null;
+  /** Who acts next and what the current actor may do; absent on older servers. */
+  work_status?: WorkStatus | null;
   next_action?: string;
   finish_condition?: string;
   /** Present on current servers; optional keeps retained-server fixtures usable. */

@@ -39,7 +39,7 @@ func publicEndpointFromRow(scanner interface{ Scan(...any) error }) (PublicEndpo
 
 // ActivePublicEndpoint returns the single active endpoint, if any.
 func (s *Store) ActivePublicEndpoint(ctx context.Context) (PublicEndpoint, bool, error) {
-	endpoint, err := publicEndpointFromRow(s.DB.QueryRowContext(ctx, publicEndpointSelect+` WHERE pe.status = 'active'`))
+	endpoint, err := publicEndpointFromRow(s.sql().QueryRowContext(ctx, publicEndpointSelect+` WHERE pe.status = 'active'`))
 	if errors.Is(err, sql.ErrNoRows) {
 		return PublicEndpoint{}, false, nil
 	}
@@ -47,7 +47,7 @@ func (s *Store) ActivePublicEndpoint(ctx context.Context) (PublicEndpoint, bool,
 }
 
 func (s *Store) ListPublicEndpoints(ctx context.Context) ([]PublicEndpoint, error) {
-	rows, err := s.DB.QueryContext(ctx, publicEndpointSelect+` ORDER BY pe.status = 'active' DESC, pe.created_at DESC LIMIT 50`)
+	rows, err := s.sql().QueryContext(ctx, publicEndpointSelect+` ORDER BY pe.status = 'active' DESC, pe.created_at DESC LIMIT 50`)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func (s *Store) ListPublicEndpoints(ctx context.Context) ([]PublicEndpoint, erro
 }
 
 func (s *Store) GetPublicEndpoint(ctx context.Context, id string) (PublicEndpoint, error) {
-	endpoint, err := publicEndpointFromRow(s.DB.QueryRowContext(ctx, publicEndpointSelect+` WHERE pe.id = ?`, id))
+	endpoint, err := publicEndpointFromRow(s.sql().QueryRowContext(ctx, publicEndpointSelect+` WHERE pe.id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return PublicEndpoint{}, notFound("public endpoint not found")
 	}

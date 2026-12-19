@@ -34,7 +34,7 @@ func (s *Store) RoadmapScoped(ctx context.Context, projectID string, projectIDs 
 	roadmap.StateCounts = map[string]int{"backlog": 0, "ready": 0, "active": 0, "blocked": 0, "completed": 0}
 	args := scopeArgs
 	where := `t.deleted_at IS NULL` + scopeSQL
-	rows, err := s.DB.QueryContext(ctx, `SELECT c.semantic_state, COUNT(1) FROM tasks t JOIN columns c ON c.id=t.column_id WHERE `+where+` GROUP BY c.semantic_state`, args...)
+	rows, err := s.sql().QueryContext(ctx, `SELECT c.semantic_state, COUNT(1) FROM tasks t JOIN columns c ON c.id=t.column_id WHERE `+where+` GROUP BY c.semantic_state`, args...)
 	if err != nil {
 		return roadmap, err
 	}
@@ -61,11 +61,11 @@ func (s *Store) RoadmapScoped(ctx context.Context, projectID string, projectIDs 
 	// "Due soon" is the next seven calendar days throughout the UI and API.
 	soonValue := nowTime.Add(7 * 24 * time.Hour).Format(time.RFC3339Nano)
 	args = append([]any{nowValue}, scopeArgs...)
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(1) FROM tasks t WHERE t.deleted_at IS NULL AND t.due_at IS NOT NULL AND t.due_at < ? AND t.completed_at IS NULL`+scopeSQL, args...).Scan(&roadmap.Overdue); err != nil {
+	if err := s.sql().QueryRowContext(ctx, `SELECT COUNT(1) FROM tasks t WHERE t.deleted_at IS NULL AND t.due_at IS NOT NULL AND t.due_at < ? AND t.completed_at IS NULL`+scopeSQL, args...).Scan(&roadmap.Overdue); err != nil {
 		return roadmap, err
 	}
 	args = append([]any{nowValue, soonValue}, scopeArgs...)
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(1) FROM tasks t WHERE t.deleted_at IS NULL AND t.due_at IS NOT NULL AND t.due_at >= ? AND t.due_at <= ? AND t.completed_at IS NULL`+scopeSQL, args...).Scan(&roadmap.DueSoon); err != nil {
+	if err := s.sql().QueryRowContext(ctx, `SELECT COUNT(1) FROM tasks t WHERE t.deleted_at IS NULL AND t.due_at IS NOT NULL AND t.due_at >= ? AND t.due_at <= ? AND t.completed_at IS NULL`+scopeSQL, args...).Scan(&roadmap.DueSoon); err != nil {
 		return roadmap, err
 	}
 
@@ -73,7 +73,7 @@ func (s *Store) RoadmapScoped(ctx context.Context, projectID string, projectIDs 
 	query += scopeSQL
 	args = scopeArgs
 	query += ` ORDER BY t.due_at, t.id LIMIT 10`
-	rows, err = s.DB.QueryContext(ctx, query, args...)
+	rows, err = s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return roadmap, err
 	}

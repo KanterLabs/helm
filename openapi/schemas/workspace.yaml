@@ -75,6 +75,21 @@ components:
           type: integer
         limit:
           type: integer
+        free_slots:
+          type: integer
+          minimum: 0
+        exits_needed:
+          type: integer
+          minimum: 0
+          description: Active cards that must leave to permit one more start.
+        awaiting_decision:
+          type: integer
+          minimum: 0
+          description: Active cards with a pending review or question.
+        missing_claims:
+          type: integer
+          minimum: 0
+          description: Active cards without a claimant, including assigned work.
         unowned:
           type: integer
           description: Active tasks without an assignee or current claim.
@@ -128,9 +143,12 @@ components:
           type: integer
         handoffs:
           type: integer
+        recorded_acceptances:
+          type: integer
+          description: Reviews explicitly accepted in the last 30 days.
         accepted:
           type: integer
-          description: Handoffs immediately followed by a completion transition.
+          description: Historical estimate from handoffs immediately followed by a completion transition.
         rework:
           type: integer
           description: Handoffs followed by a return to work, block, reopen or move back to Ready or Backlog.

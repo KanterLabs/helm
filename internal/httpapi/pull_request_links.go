@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"github.com/KanterLabs/helm/internal/store"
 	"net/http"
 
 	"github.com/KanterLabs/helm/internal/auth"
@@ -30,7 +31,11 @@ func (s *Server) taskPullRequestLinks(w http.ResponseWriter, r *http.Request, id
 			return
 		}
 	}
-	// Resolve project access before replaying any response containing link data.
+	// Workspace admission already checked the current project, including
+	// soft-deleted tasks. Only an unchanged authority may read a saved response.
+	if write && s.idempotencyReplay(w, r, identity) {
+		return
+	}
 	task, err := s.resolveChecklistTask(r, identity, reference)
 	if err != nil {
 		s.writeStoreErrorForIdentity(w, identity, err)
@@ -45,9 +50,6 @@ func (s *Server) taskPullRequestLinks(w http.ResponseWriter, r *http.Request, id
 		s.writeJSON(w, http.StatusOK, map[string]any{"items": links})
 		return
 	}
-	if s.idempotencyReplay(w, r, identity) {
-		return
-	}
 	rawURL := ""
 	if r.Method == http.MethodPost {
 		var input struct {
@@ -60,10 +62,10 @@ func (s *Server) taskPullRequestLinks(w http.ResponseWriter, r *http.Request, id
 		}
 		rawURL = *input.URL
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
 		override := !identity.IsToken && identity.Actor.Admin
 		if r.Method == http.MethodDelete {
-			updated, e := s.Store.DetachPullRequest(r.Context(), task.ID, linkID, version, identity.Actor.ID, override)
+			updated, e := st.DetachPullRequest(r.Context(), task.ID, linkID, version, identity.Actor.ID, override)
 			if e != nil {
 				return 0, nil, "", e
 			}
@@ -74,7 +76,7 @@ func (s *Server) taskPullRequestLinks(w http.ResponseWriter, r *http.Request, id
 			body, e := json.Marshal(map[string]any{"task": json.RawMessage(taskBody)})
 			return http.StatusOK, body, taskETag(updated), e
 		}
-		link, updated, e := s.Store.LinkPullRequest(r.Context(), task.ID, rawURL, version, identity.Actor.ID, override)
+		link, updated, e := st.LinkPullRequest(r.Context(), task.ID, rawURL, version, identity.Actor.ID, override)
 		if e != nil {
 			return 0, nil, "", e
 		}

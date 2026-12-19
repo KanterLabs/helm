@@ -56,7 +56,7 @@ func (s *Store) SessionForToken(ctx context.Context, raw string) (Actor, Session
 	var lastSeen sql.NullString
 	var createdAt, expiresAt string
 	var revokedAt, ipAddress, userAgent sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT id, actor_id, created_at, last_seen_at, expires_at, revoked_at, ip_address, user_agent FROM sessions WHERE token_hash = ? AND expires_at > ? AND revoked_at IS NULL`, HashSecret(raw), now()).Scan(&sessionID, &actorID, &createdAt, &lastSeen, &expiresAt, &revokedAt, &ipAddress, &userAgent)
+	err := s.sql().QueryRowContext(ctx, `SELECT id, actor_id, created_at, last_seen_at, expires_at, revoked_at, ip_address, user_agent FROM sessions WHERE token_hash = ? AND expires_at > ? AND revoked_at IS NULL`, HashSecret(raw), now()).Scan(&sessionID, &actorID, &createdAt, &lastSeen, &expiresAt, &revokedAt, &ipAddress, &userAgent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Actor{}, Session{}, ErrNotFound
 	}
@@ -67,9 +67,9 @@ func (s *Store) SessionForToken(ctx context.Context, raw string) (Actor, Session
 	if authTimestampNeedsRefresh(lastSeen, lastSeenCheck) {
 		seenAt := lastSeenCheck.Format(time.RFC3339Nano)
 		if lastSeen.Valid {
-			_, _ = s.DB.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE token_hash = ? AND last_seen_at = ? AND revoked_at IS NULL`, seenAt, HashSecret(raw), lastSeen.String)
+			_, _ = s.sql().ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE token_hash = ? AND last_seen_at = ? AND revoked_at IS NULL`, seenAt, HashSecret(raw), lastSeen.String)
 		} else {
-			_, _ = s.DB.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE token_hash = ? AND last_seen_at IS NULL AND revoked_at IS NULL`, seenAt, HashSecret(raw))
+			_, _ = s.sql().ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE token_hash = ? AND last_seen_at IS NULL AND revoked_at IS NULL`, seenAt, HashSecret(raw))
 		}
 		lastSeen.String, lastSeen.Valid = seenAt, true
 	}
@@ -117,7 +117,7 @@ func (s *Store) ListSessions(ctx context.Context, actorID string, includeExpired
 	if !includeExpired {
 		args = append(args, now())
 	}
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

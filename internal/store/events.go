@@ -48,7 +48,7 @@ func (s *Store) ListEvents(ctx context.Context, filter EventFilter) ([]Event, bo
 	}
 	query += ` ORDER BY cursor LIMIT ?`
 	args = append(args, filter.Limit+1)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -93,7 +93,7 @@ func (s *Store) ListRecentEventsScoped(ctx context.Context, projectID string, pr
 	args = append(args, scopeArgs...)
 	query += ` ORDER BY cursor DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

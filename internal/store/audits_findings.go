@@ -173,7 +173,7 @@ func auditFindingMatchesInput(finding AuditFinding, input AuditFindingInput) boo
 }
 
 func (s *Store) getAuditFinding(ctx context.Context, auditID, findingID string) (AuditFinding, error) {
-	row := s.DB.QueryRowContext(ctx, `SELECT `+auditFindingColumns+` FROM audit_findings af WHERE af.audit_id=? AND af.id=?`, auditID, findingID)
+	row := s.sql().QueryRowContext(ctx, `SELECT `+auditFindingColumns+` FROM audit_findings af WHERE af.audit_id=? AND af.id=?`, auditID, findingID)
 	finding, err := auditFindingFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AuditFinding{}, notFound("audit finding not found")
@@ -192,7 +192,7 @@ func (s *Store) getAuditFinding(ctx context.Context, auditID, findingID string) 
 // callers through GetAuditFindingProject so a token ceiling can be enforced
 // before exposing the finding.
 func (s *Store) GetAuditFinding(ctx context.Context, findingID string) (AuditFinding, error) {
-	row := s.DB.QueryRowContext(ctx, `SELECT `+auditFindingColumns+` FROM audit_findings af WHERE af.id=?`, findingID)
+	row := s.sql().QueryRowContext(ctx, `SELECT `+auditFindingColumns+` FROM audit_findings af WHERE af.id=?`, findingID)
 	finding, err := auditFindingFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AuditFinding{}, notFound("audit finding not found")
@@ -210,7 +210,7 @@ func (s *Store) GetAuditFinding(ctx context.Context, findingID string) (AuditFin
 // narrow authorization helper and does not expose task metadata.
 func (s *Store) GetAuditFindingProject(ctx context.Context, findingID string) (string, error) {
 	var projectID string
-	err := s.DB.QueryRowContext(ctx, `SELECT ar.project_id FROM audit_findings af JOIN audit_runs ar ON ar.id=af.audit_id WHERE af.id=?`, findingID).Scan(&projectID)
+	err := s.sql().QueryRowContext(ctx, `SELECT ar.project_id FROM audit_findings af JOIN audit_runs ar ON ar.id=af.audit_id WHERE af.id=?`, findingID).Scan(&projectID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", notFound("audit finding not found")
 	}
@@ -239,7 +239,7 @@ func (s *Store) listAuditFindings(ctx context.Context, auditID string, offset, l
 	if sentinel {
 		fetch++
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+auditFindingColumns+` FROM audit_findings af WHERE af.audit_id=? ORDER BY af.created_at, af.id LIMIT ? OFFSET ?`, auditID, fetch, offset)
+	rows, err := s.sql().QueryContext(ctx, `SELECT `+auditFindingColumns+` FROM audit_findings af WHERE af.audit_id=? ORDER BY af.created_at, af.id LIMIT ? OFFSET ?`, auditID, fetch, offset)
 	if err != nil {
 		return nil, false, err
 	}
@@ -267,7 +267,7 @@ func (s *Store) listAuditFindings(ctx context.Context, auditID string, offset, l
 
 func (s *Store) populateAuditFindingDrift(ctx context.Context, finding *AuditFinding) error {
 	var imported int
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_imports WHERE audit_id=?`, finding.AuditID).Scan(&imported); err != nil {
+	if err := s.sql().QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_imports WHERE audit_id=?`, finding.AuditID).Scan(&imported); err != nil {
 		return err
 	}
 	if imported > 0 {
@@ -275,7 +275,7 @@ func (s *Store) populateAuditFindingDrift(ctx context.Context, finding *AuditFin
 		return nil
 	}
 	var snapshot auditTaskSnapshot
-	err := s.DB.QueryRowContext(ctx, `SELECT t.version, t.column_id, c.name, c.semantic_state FROM tasks t JOIN columns c ON c.id=t.column_id WHERE t.id=?`, finding.TaskID).Scan(&snapshot.Version, &snapshot.ColumnID, &snapshot.ColumnName, &snapshot.SemanticState)
+	err := s.sql().QueryRowContext(ctx, `SELECT t.version, t.column_id, c.name, c.semantic_state FROM tasks t JOIN columns c ON c.id=t.column_id WHERE t.id=?`, finding.TaskID).Scan(&snapshot.Version, &snapshot.ColumnID, &snapshot.ColumnName, &snapshot.SemanticState)
 	if errors.Is(err, sql.ErrNoRows) {
 		finding.ChangedSinceAudit = true
 		return nil

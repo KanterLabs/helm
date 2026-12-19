@@ -117,7 +117,7 @@ func (s *Store) CreateTicketWebhook(ctx context.Context, input TicketWebhookInpu
 }
 
 func (s *Store) GetTicketWebhook(ctx context.Context, id string) (TicketWebhook, error) {
-	hook, err := ticketWebhookFromRow(s.DB.QueryRowContext(ctx, ticketWebhookSelect+` WHERE w.id = ?`, id))
+	hook, err := ticketWebhookFromRow(s.sql().QueryRowContext(ctx, ticketWebhookSelect+` WHERE w.id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return TicketWebhook{}, notFound("webhook not found")
 	}
@@ -126,7 +126,7 @@ func (s *Store) GetTicketWebhook(ctx context.Context, id string) (TicketWebhook,
 
 // ListTicketWebhooks returns enabled webhooks first, newest first.
 func (s *Store) ListTicketWebhooks(ctx context.Context) ([]TicketWebhook, error) {
-	rows, err := s.DB.QueryContext(ctx, ticketWebhookSelect+` ORDER BY w.disabled_at IS NOT NULL, w.created_at DESC, w.id LIMIT 200`)
+	rows, err := s.sql().QueryContext(ctx, ticketWebhookSelect+` ORDER BY w.disabled_at IS NOT NULL, w.created_at DESC, w.id LIMIT 200`)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +181,7 @@ func (s *Store) DisableTicketWebhook(ctx context.Context, id, actorID string) er
 
 // ResolveTicketWebhook finds the enabled webhook for a presented secret.
 func (s *Store) ResolveTicketWebhook(ctx context.Context, secret string) (TicketWebhook, error) {
-	hook, err := ticketWebhookFromRow(s.DB.QueryRowContext(ctx, ticketWebhookSelect+` WHERE w.secret_sha256 = ? AND w.disabled_at IS NULL`, ticketWebhookDigest(secret)))
+	hook, err := ticketWebhookFromRow(s.sql().QueryRowContext(ctx, ticketWebhookSelect+` WHERE w.secret_sha256 = ? AND w.disabled_at IS NULL`, ticketWebhookDigest(secret)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return TicketWebhook{}, notFound("webhook not found")
 	}

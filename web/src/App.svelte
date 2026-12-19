@@ -21,6 +21,7 @@
   import { bugModal } from './app/state/bugModal.svelte';
   import { bulk } from './app/state/bulk.svelte';
   import { creation } from './app/state/creation.svelte';
+  import { setTicketCreationPending } from './app/creation';
   import { drawer } from './app/state/drawer.svelte';
   import { explore } from './app/state/explore.svelte';
   import { issues } from './app/state/issues.svelte';
@@ -58,6 +59,7 @@
   import Sidebar from './app/views/shell/Sidebar.svelte';
   import Topbar from './app/views/shell/Topbar.svelte';
   import AdminMetrics from './lib/components/AdminMetrics.svelte';
+  import ExternalAlertDeliveries from './lib/components/ExternalAlertDeliveries.svelte';
   import AuditReview from './lib/components/AuditReview.svelte';
   import HelmMark from './lib/components/HelmMark.svelte';
   import OfflineBoard from './lib/components/OfflineBoard.svelte';
@@ -235,9 +237,9 @@
           <RoadmapView />
         {:else if workspace.view === 'tickets'}
           <IntakeView navigationOnly />
-          <TicketsWorkspace bind:this={workspace.ticketsWorkspace} bind:dirty={workspace.ticketsDirty} user={session.user} projects={workspace.projects} actorNames={Object.fromEntries(settings.agents.map((agent) => [agent.id, agent.name]))} onOpenTask={(task) => openWorkTask(task)} onChanged={() => { void loadSidebarCounts(); }} />
+          <TicketsWorkspace onPending={setTicketCreationPending} bind:this={workspace.ticketsWorkspace} bind:dirty={workspace.ticketsDirty} user={session.user} projects={workspace.projects} actorNames={Object.fromEntries(settings.agents.map((agent) => [agent.id, agent.name]))} onOpenTask={(task) => openWorkTask(task)} onChanged={() => { void loadSidebarCounts(); }} />
         {:else if workspace.view === 'admin'}
-          {#if session.user?.admin}<AdminMetrics />{:else}<div class="empty-state"><div class="empty-icon">◎</div><h3>Administrator access required</h3><p>Ask a workspace administrator for access to metrics.</p></div>{/if}
+          {#if session.user?.admin}<AdminMetrics /><ExternalAlertDeliveries />{:else}<div class="empty-state"><div class="empty-icon">◎</div><h3>Administrator access required</h3><p>Ask a workspace administrator for access to metrics.</p></div>{/if}
         {:else}
           <SettingsView />
         {/if}

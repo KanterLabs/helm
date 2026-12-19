@@ -149,6 +149,8 @@ class World:
         except Exception as exc:
             return str(exc), {'status': 'constructor-rejected'}
         controller.request = self.request
+        controller.image_probe = getattr(self, 'image_probe',
+                                         lambda _: 'latest_schema_version=41\nmigration_digest=' + 'a' * 64 + '\n')
         if getattr(self, 'short_wait', False):
             controller.timeout, controller.poll = 0.02, 0
         # Only transport is synthetic; contract parsing/nonce/fence validation stays real.

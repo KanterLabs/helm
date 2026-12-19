@@ -34,6 +34,9 @@ var publishAgentWorkStates = map[string]struct{}{
 // store receives a complete snapshot: omitted optional values are represented
 // by their zero value and therefore clear the prior snapshot value.
 type agentWorkRequest struct {
+	Intent              string   `json:"intent"`
+	FinishCondition     string   `json:"finish_condition"`
+	ReviewerID          string   `json:"reviewer_id"`
 	AttachmentIDs       []string `json:"attachment_ids"`
 	OperationID         *string  `json:"operation_id"`
 	State               *string  `json:"state"`
@@ -49,12 +52,16 @@ type agentWorkHeartbeatRequest struct {
 	OperationID *string `json:"operation_id"`
 }
 
-func (s *Server) taskProgress(w http.ResponseWriter, r *http.Request, identity auth.Identity, reference string) {
+func (s *Server) taskProgress(w http.ResponseWriter, r *http.Request, identity auth.Identity, reference string, handoff bool) {
 	if r.Method != http.MethodPost {
 		s.writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)
 		return
 	}
 	if !requireScope(w, identity, "tasks:claim") {
+		return
+	}
+	if handoff && strings.TrimSpace(r.Header.Get("Idempotency-Key")) == "" {
+		s.writeError(w, 400, "idempotency_key_required", "Idempotency-Key is required", nil)
 		return
 	}
 	version, err := parseVersion(r)
@@ -77,13 +84,13 @@ func (s *Server) taskProgress(w http.ResponseWriter, r *http.Request, identity a
 		s.writeError(w, http.StatusForbidden, "forbidden", "token is not scoped to this project", nil)
 		return
 	}
-	input, err := decodeAgentWorkInput(r)
+	input, err := decodeAgentWorkInput(r, handoff)
 	if err != nil {
 		writeTaskInputError(w, err)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, err := s.Store.PublishAgentWork(r.Context(), task.ID, input, version, identity.Actor.ID, agentAdmissionSession(r, identity)...)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, err := st.PublishAgentWork(r.Context(), task.ID, input, version, identity.Actor.ID, agentAdmissionSession(r, identity)...)
 		if err != nil {
 			return 0, nil, "", err
 		}
@@ -175,7 +182,7 @@ func decodeAgentWorkHeartbeatInput(r *http.Request) (string, error) {
 	return operationID, nil
 }
 
-func decodeAgentWorkInput(r *http.Request) (store.AgentWorkInput, error) {
+func decodeAgentWorkInput(r *http.Request, handoff bool) (store.AgentWorkInput, error) {
 	var payload agentWorkRequest
 	var rawPayload map[string]json.RawMessage
 	fields, err := decodeJSONObject(r, &rawPayload)
@@ -191,6 +198,10 @@ func decodeAgentWorkInput(r *http.Request) (store.AgentWorkInput, error) {
 	}
 	for name := range fields {
 		switch name {
+		case "intent", "finish_condition", "reviewer_id":
+			if !handoff {
+				return store.AgentWorkInput{}, taskInputError("unknown agent progress field: " + name)
+			}
 		case "operation_id", "state", "phase", "summary", "next_action", "checkpoint_refs", "checkpoint_completed", "checkpoint_total", "attachment_ids":
 		default:
 			return store.AgentWorkInput{}, taskInputError("unknown agent progress field: " + name)
@@ -281,7 +292,16 @@ func decodeAgentWorkInput(r *http.Request) (store.AgentWorkInput, error) {
 		return store.AgentWorkInput{}, taskInputError("checkpoint_total is required when checkpoint_refs is non-empty")
 	}
 
+	if handoff {
+		if err := rejectJSONNull(fields, "intent", "finish_condition", "reviewer_id"); err != nil {
+			return store.AgentWorkInput{}, err
+		}
+		if *payload.State != "handoff" || (payload.Intent != "review" && payload.Intent != "continuation") || len(payload.ReviewerID) > 128 {
+			return store.AgentWorkInput{}, taskInputError("Use state handoff and intent review or continuation.")
+		}
+	}
 	input := store.AgentWorkInput{
+		Intent: payload.Intent, FinishCondition: payload.FinishCondition, ReviewerID: strings.TrimSpace(payload.ReviewerID),
 		AttachmentIDs: payload.AttachmentIDs,
 		OperationID:   operationID,
 		State:         *payload.State,

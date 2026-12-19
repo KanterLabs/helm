@@ -46,7 +46,7 @@ func (s *Store) taskCollectionSnapshot(ctx context.Context, projectID string) (t
 	// collection revision is a single project row, making this O(1) regardless of board
 	// size. COALESCE preserves the retained ListTasks behavior for an unknown
 	// project, which simply has no matching task rows.
-	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE((SELECT MAX(cursor) FROM events WHERE project_id=?), 0), COALESCE((SELECT task_collection_revision FROM projects WHERE id=?), 0)`, projectID, projectID).Scan(&snapshot.EventCursor, &snapshot.TaskCollectionRevision); err != nil {
+	if err := s.sql().QueryRowContext(ctx, `SELECT COALESCE((SELECT MAX(cursor) FROM events WHERE project_id=?), 0), COALESCE((SELECT task_collection_revision FROM projects WHERE id=?), 0)`, projectID, projectID).Scan(&snapshot.EventCursor, &snapshot.TaskCollectionRevision); err != nil {
 		return snapshot, err
 	}
 	return snapshot, nil
@@ -236,7 +236,7 @@ func (s *Store) listTasksCursorPage(ctx context.Context, projectID string, filte
 		}
 	}
 	if filter.ActionNeeded {
-		query += ` AND EXISTS (SELECT 1 FROM task_agent_work aw WHERE aw.task_id=t.id AND (aw.state IN ('waiting', 'handoff') OR julianday(aw.updated_at) <= julianday(?)))`
+		query += ` AND EXISTS (SELECT 1 FROM task_agent_work aw WHERE aw.task_id=t.id AND ` + actionablePulseSQL + `)`
 		args = append(args, staleCutoff)
 	}
 	if filter.Label != "" {
@@ -273,7 +273,7 @@ func (s *Store) listTasksCursorPage(ctx context.Context, projectID string, filte
 		args = append(args, filter.Cursor)
 	}
 	s.observe(query, args)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return fail(err)
 	}

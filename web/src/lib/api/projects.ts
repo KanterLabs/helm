@@ -24,7 +24,7 @@ export const projectsApi = {
 
   getProject: (project: string) => request<Project>(`/projects/${encodeURIComponent(project)}`),
 
-  patchProject: (project: string, input: Partial<Pick<Project, 'name' | 'description' | 'color' | 'favorite' | 'checklist_completion_policy'>> & { archived?: boolean }, version?: number) =>
+  patchProject: (project: string, input: Partial<Pick<Project, 'name' | 'description' | 'color' | 'favorite' | 'checklist_completion_policy' | 'active_task_limit'>> & { archived?: boolean; capacity_reason?: string }, version?: number) =>
     request<Project>(`/projects/${encodeURIComponent(project)}`, { method: 'PATCH', body: input, ifMatch: version, idempotencyKey: key() }),
 
   exportProject: (project?: string) =>

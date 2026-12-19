@@ -149,7 +149,7 @@ func (s *Server) issueAction(w http.ResponseWriter, r *http.Request, identity au
 		return
 	}
 	allowClaimOverride := !identity.IsToken && identity.Actor.Admin
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
 		var updated store.Task
 		var mutationErr error
 		switch action {
@@ -158,19 +158,19 @@ func (s *Server) issueAction(w http.ResponseWriter, r *http.Request, identity au
 			if parseErr != nil {
 				return 0, nil, "", parseErr
 			}
-			updated, mutationErr = s.Store.TriageBugWithClaimOverride(r.Context(), current.ID, input, version, identity.Actor.ID, allowClaimOverride, agentAdmissionSession(r, identity)...)
+			updated, mutationErr = st.TriageBugWithClaimOverride(r.Context(), current.ID, input, version, identity.Actor.ID, allowClaimOverride, agentAdmissionSession(r, identity)...)
 		case "resolve":
 			input, parseErr := parseResolveBugInput(fields)
 			if parseErr != nil {
 				return 0, nil, "", parseErr
 			}
-			updated, mutationErr = s.Store.ResolveBugWithClaimOverride(r.Context(), current.ID, input, version, identity.Actor.ID, allowClaimOverride, agentAdmissionSession(r, identity)...)
+			updated, mutationErr = st.ResolveBugWithClaimOverride(r.Context(), current.ID, input, version, identity.Actor.ID, allowClaimOverride, agentAdmissionSession(r, identity)...)
 		case "reopen":
 			reason, parseErr := parseReopenBugReason(fields)
 			if parseErr != nil {
 				return 0, nil, "", parseErr
 			}
-			updated, mutationErr = s.Store.ReopenBugWithClaimOverride(r.Context(), current.ID, reason, version, identity.Actor.ID, allowClaimOverride)
+			updated, mutationErr = st.ReopenBugWithClaimOverride(r.Context(), current.ID, reason, version, identity.Actor.ID, allowClaimOverride)
 		default:
 			mutationErr = taskInputError("unsupported issue action")
 		}

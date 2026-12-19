@@ -81,7 +81,10 @@ def cmd_bug_report(client: Client, args: argparse.Namespace) -> Any:
     actual_behavior = _optional_text(args, "actual_behavior")
     if not title or not actual_behavior:
         raise HelmError("title and actual_behavior are required for a bug report")
-    operation_id = _new_operation_id(getattr(args, "operation_id", None))
+    args.operation_id = operation_id = _new_operation_id(getattr(args, "operation_id", None))
+    discover = getattr(client, "supports", None)
+    if discover is not None:
+        discover("atomic_task_creation")
     project = _project(client, str(getattr(args, "project", "")))
     project_id = str(project["id"])
     bug: dict[str, Any] = {"actual_behavior": actual_behavior}
@@ -190,5 +193,3 @@ def cmd_note_resolve(client: Client, args: argparse.Namespace) -> Any:
     path = "/tasks/" + parse.quote(task_id, safe="") + "/agent-notes/" + parse.quote(args.note, safe="")
     client.call("DELETE", path, if_match=current["version"], idempotency_key=_command_mutation_id(operation_id, "DELETE", path))
     return {"task": task.get("key", task_id), "resolved_agent_note": args.note, "operation_id": operation_id}
-
-

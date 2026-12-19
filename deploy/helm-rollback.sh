@@ -20,6 +20,11 @@ CURRENT_LINK="$STATE_DIR/current"
 LOCK_PATH="$STATE_DIR/deploy.lock"
 CONFIG_DIR=$(compat_env HELM_CONFIG_DIR ROADMAP_CONFIG_DIR /etc/roadmap)
 SERVICE_STOP_TIMEOUT=30
+check_writer_only=0
+if [[ ${1:-} = --check-writer && $# = 2 ]]; then
+	check_writer_only=1
+	shift
+fi
 SHA=${1:-}
 
 fail() {
@@ -221,6 +226,22 @@ configure_public_units() {
 	systemctl daemon-reload
 }
 
+# Begin embedded rollback preflight
+writer_preflight() {
+	python3 -I -B "$(dirname -- "${BASH_SOURCE[0]}")/rollback_preflight.py" "$@"
+}
+# End embedded rollback preflight
+
+check_writer() {
+	local directory=$1 binary=$2 declared database="$STATE_DIR/data/roadmap.db"
+	declared=$(release_setting "$directory/roadmap.env" DB) || return 1
+	if [[ -n "$declared" && "$declared" != "$database" ]]; then
+		printf '[helm-rollback] retained writer points at a different database\n' >&2
+		return 1
+	fi
+	writer_preflight --database "$database" --binary "$directory/$binary"
+}
+
 # The installer owns the nftables transaction: it validates and atomically
 # loads the profile-specific file before switching the release. Rollback only
 # changes the release link and service profile, so it deliberately preserves
@@ -246,6 +267,13 @@ validate_release_env "$TARGET/roadmap.env" "$SHA" ||
 	|| fail 'requested release binary checksum failed'
 validate_optional_codex "$TARGET" || fail 'requested release Codex checksum failed'
 
+# The installer already holds deploy.lock when it rechecks its fallback.
+# This read-only invocation can never reach a switch or service command.
+if (( check_writer_only )); then
+	check_writer "$TARGET" "$TARGET_BINARY" || fail 'installer recovery writer is incompatible'
+	exit 0
+fi
+
 if [[ -e "$LOCK_PATH" || -L "$LOCK_PATH" ]]; then
 	[[ -f "$LOCK_PATH" && ! -L "$LOCK_PATH" ]] || fail 'deployment lock is not a regular file'
 	[[ "$(stat -c '%U:%G' -- "$LOCK_PATH")" = root:root ]] || fail 'deployment lock owner is invalid'
@@ -253,6 +281,7 @@ fi
 exec 9>"$LOCK_PATH"
 chmod 0600 "$LOCK_PATH"
 flock -x 9
+check_writer "$TARGET" "$TARGET_BINARY" || fail 'requested recovery writer is incompatible'
 
 target_private_profile=$(private_profile_kind "$TARGET/roadmap.env") || fail 'requested private profile is invalid'
 validate_private_env "$TARGET/roadmap.env" "$target_private_profile" || fail 'requested private profile conflicts with provisioned configuration'
@@ -344,6 +373,8 @@ start_and_verify_previous() {
 	fi
 	stop_unit roadmap.service || return 1
 	stop_unit helm.service || return 1
+	# A failed boot may already have migrated the database.
+	check_writer "$previous_target" "$previous_binary" || return 1
 	install_release_env "$previous_target" "$previous_sha" || return 1
 	atomic_switch "$previous_target" || return 1
 	if (( previous_profile != 0 )); then
@@ -386,11 +417,12 @@ on_exit() {
 trap on_exit EXIT
 
 recovery_needed=1
-if (( current_private_profile != 1 )); then
+if (( previous_private_profile != 1 )); then
 	stop_unit cloudflared.service || fail 'could not stop cloudflared.service and verify it is inactive'
 fi
 stop_unit roadmap.service || fail 'could not stop roadmap.service and verify it is inactive'
 stop_unit helm.service || fail 'could not stop helm.service and verify it is inactive'
+check_writer "$TARGET" "$TARGET_BINARY" || fail 'database changed while stopping the current writer'
 install_release_env "$TARGET" "$SHA" || fail 'could not install requested release environment'
 atomic_switch "$TARGET" || fail 'could not switch to requested release'
 if (( target_private_profile != 0 )); then

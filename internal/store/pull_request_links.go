@@ -25,7 +25,7 @@ type PullRequestLink struct {
 
 func (s *Store) ListPullRequestLinks(ctx context.Context, taskID string) ([]PullRequestLink, error) {
 	links := []PullRequestLink{}
-	rows, err := s.DB.QueryContext(ctx, `SELECT a.id,ta.task_id,a.url,a.created_at FROM task_artifacts ta JOIN github_artifacts a ON a.id=ta.artifact_id JOIN tasks t ON t.id=ta.task_id AND t.project_id=a.project_id WHERE ta.task_id=? AND t.deleted_at IS NULL ORDER BY ta.created_at,a.id`, taskID)
+	rows, err := s.sql().QueryContext(ctx, `SELECT a.id,ta.task_id,a.url,a.created_at FROM task_artifacts ta JOIN github_artifacts a ON a.id=ta.artifact_id JOIN tasks t ON t.id=ta.task_id AND t.project_id=a.project_id WHERE ta.task_id=? AND t.deleted_at IS NULL ORDER BY ta.created_at,a.id`, taskID)
 	if err != nil {
 		return nil, err
 	}

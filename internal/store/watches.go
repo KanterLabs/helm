@@ -66,7 +66,7 @@ func (s *Store) CreateTaskWatch(ctx context.Context, actorID, taskReference stri
 }
 
 func (s *Store) GetWatch(ctx context.Context, id, actorID string) (Watch, error) {
-	row := s.DB.QueryRowContext(ctx, `SELECT id, actor_id, project_id, task_id, created_at FROM watches WHERE id=?`, id)
+	row := s.sql().QueryRowContext(ctx, `SELECT id, actor_id, project_id, task_id, created_at FROM watches WHERE id=?`, id)
 	watch, err := watchFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Watch{}, notFound("watch not found")
@@ -96,6 +96,10 @@ func appendNotificationVisibility(query string, args []any, actorID string, proj
   )
  )`
 	args = append(args, actorID)
+	if projectColumn == "notifications.project_id" {
+		query += ` AND (notifications.event_type NOT LIKE 'work.%' OR EXISTS(SELECT 1 FROM projects p JOIN tasks t ON t.project_id=p.id
+     WHERE p.id=notifications.project_id AND p.archived_at IS NULL AND t.id=notifications.task_id AND t.deleted_at IS NULL))`
+	}
 	if projectIDs == nil {
 		return query, args
 	}
@@ -133,7 +137,7 @@ func (s *Store) ListWatchesScoped(ctx context.Context, actorID, projectID, taskI
 		args = append(args, taskID)
 	}
 	query += ` ORDER BY created_at DESC, id DESC`
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +155,7 @@ func (s *Store) ListWatchesScoped(ctx context.Context, actorID, projectID, taskI
 
 func (s *Store) DeleteWatch(ctx context.Context, actorID, id string) error {
 	var watch Watch
-	row := s.DB.QueryRowContext(ctx, `SELECT id, actor_id, project_id, task_id, created_at FROM watches WHERE id=?`, id)
+	row := s.sql().QueryRowContext(ctx, `SELECT id, actor_id, project_id, task_id, created_at FROM watches WHERE id=?`, id)
 	var err error
 	watch, err = watchFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {

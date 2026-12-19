@@ -120,6 +120,18 @@ func (s *Store) applyBulkMoveTx(ctx context.Context, tx dependencySQL, current T
 	if source.ID != validated.ExpectedSourceColumnID {
 		return Task{}, conflict("task has changed", map[string]any{"current": current, "expected_source_column_id": validated.ExpectedSourceColumnID})
 	}
+	// A confirmed recovery must still describe the same Active to Ready
+	// operation after any concurrent column remap, review or release.
+	if validated.Source == "capacity_recovery" {
+		var pending bool
+		if err := tx.QueryRowContext(ctx, `SELECT `+admissionAwaitingDecision+` OR r.released_at IS NOT NULL OR p.archived_at IS NOT NULL
+            FROM tasks t JOIN projects p ON p.id=t.project_id LEFT JOIN releases r ON r.id=t.release_id WHERE t.id=?`, current.ID).Scan(&pending); err != nil {
+			return Task{}, err
+		}
+		if pending || source.SemanticState != "active" || destination.SemanticState != "ready" {
+			return Task{}, conflict("capacity recovery changed since preview", map[string]any{"current": current})
+		}
+	}
 	if !taskOrderingStateAllowed(source.SemanticState) {
 		return Task{}, invalid("task source column is not reorderable", map[string]any{"current": current})
 	}
@@ -304,7 +316,7 @@ func (s *Store) bulkMutationFailure(ctx context.Context, tx dependencySQL, curre
 					return err
 				}
 				if owner == 0 {
-					return forbidden("an active claim owned by this actor is required")
+					return ErrClaimLost
 				}
 			} else if lifecycle {
 				return forbidden("only the claim owner may perform this action")
@@ -313,7 +325,7 @@ func (s *Store) bulkMutationFailure(ctx context.Context, tx dependencySQL, curre
 			}
 		}
 		if requireClaim {
-			return forbidden("an active claim owned by this actor is required")
+			return ErrClaimLost
 		}
 	}
 	if move {

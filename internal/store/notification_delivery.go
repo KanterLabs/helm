@@ -201,6 +201,9 @@ func insertNotificationTx(ctx context.Context, tx dependencySQL, recipientID, ac
 func notifyForEventTx(ctx context.Context, tx dependencySQL, eventID string, eventCursor int64, eventType, actorID, projectID, taskID, payloadJSON, createdAt string) error {
 	// This query is intentionally guarded by the caller for retained binaries;
 	// normal current databases always have the notification schema.
+	if task, ok := ctx.Value(decidingWorkKey{}).(string); ok && task == taskID && (eventType == "task.completed" || eventType == "task.blocked" || eventType == "task.moved") {
+		return nil
+	}
 	payload := notificationPayload(payloadJSON)
 	category := notificationCategory(eventType, payload)
 	if eventType == "task.updated" {

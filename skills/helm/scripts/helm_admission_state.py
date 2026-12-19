@@ -18,6 +18,10 @@ def _admission_state_path(config: Config, session_id: str) -> Path:
 
 
 def _read_agent_fence(config: Config, session_id: str, reference: str) -> str:
+    return _admission_record(config, session_id, reference).get("fence", "")
+
+
+def _admission_record(config: Config, session_id: str, reference: str) -> dict:
     path = _admission_state_path(config, session_id)
     try:
         helm_session._check_directory(path.parent, create=False)
@@ -26,7 +30,7 @@ def _read_agent_fence(config: Config, session_id: str, reference: str) -> str:
             with path.open("rb") as stream:
                 raw = stream.read(4097)
         except FileNotFoundError:
-            return ""
+            return {}
         if len(raw) > 4096:
             raise helm_session.SessionStateError("admission record exceeds the size limit")
         saved = json.loads(raw)
@@ -35,7 +39,10 @@ def _read_agent_fence(config: Config, session_id: str, reference: str) -> str:
         task_id = helm_session._safe_identifier(saved.get("task_id"), "task_id", required=True)
         task_key = helm_session._safe_identifier(saved.get("task_key", ""), "task_key")
         fence = helm_session._safe_identifier(saved.get("fence"), "fence", required=True, max_length=128)
-        return fence if reference.casefold() in {task_id.casefold(), task_key.casefold()} else ""
+        if reference.casefold() not in {task_id.casefold(), task_key.casefold()}:
+            return {}
+        saved["fence"] = fence
+        return saved
     except (OSError, ValueError, helm_session.SessionStateError) as exc:
         raise HelmError(
             "Cannot read the private Helm admission record. Resume this task explicitly to recover admission.",
@@ -43,15 +50,26 @@ def _read_agent_fence(config: Config, session_id: str, reference: str) -> str:
         ) from exc
 
 
-def _save_agent_fence(config: Config, session_id: str, task: dict, fence: str) -> None:
-    path = _admission_state_path(config, session_id)
-    temp_name = None
+def _save_agent_fence(config: Config, session_id: str, task: dict, fence: str, lease_seconds: int = 1800) -> None:
     try:
         record = {
             "task_id": helm_session._safe_identifier(task.get("id"), "task_id", required=True),
             "task_key": helm_session._safe_identifier(task.get("key", ""), "task_key"),
             "fence": helm_session._safe_identifier(fence, "fence", required=True, max_length=128),
+            "lease_seconds": lease_seconds,
         }
+        _write_admission_record(config, session_id, record)
+    except (OSError, helm_session.SessionStateError, HelmError) as exc:
+        raise HelmError(
+            "Helm admitted the task but could not save its local fence. Repair state storage and retry with the same operation ID.",
+            error_code="admission_state_unavailable",
+        ) from exc
+
+
+def _write_admission_record(config: Config, session_id: str, record: dict) -> None:
+    path = _admission_state_path(config, session_id)
+    temp_name = None
+    try:
         helm_session._check_directory(path.parent, create=True)
         with helm_session._locked(path.with_suffix(".lock")):
             helm_session._check_file(path)
@@ -65,7 +83,7 @@ def _save_agent_fence(config: Config, session_id: str, task: dict, fence: str) -
             temp_name = None
     except (OSError, helm_session.SessionStateError) as exc:
         raise HelmError(
-            "Helm admitted the task but could not save its local fence. Repair state storage and retry with the same operation ID.",
+            "Cannot update the private admission record. Check owner-only state storage",
             error_code="admission_state_unavailable",
         ) from exc
     finally:

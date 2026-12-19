@@ -16,6 +16,7 @@
   import { workspace } from '../../state/workspace.svelte';
   import { applyTheme } from '../../theme';
   import AgentsSection from './AgentsSection.svelte';
+  import ExternalAlertsSection from './ExternalAlertsSection.svelte';
   import OpenAIConnection from './OpenAIConnection.svelte';
   import ProjectAdminSection from './ProjectAdminSection.svelte';
 
@@ -33,6 +34,7 @@
   {#if session.authStatus?.mode !== 'disabled'}
     {#key session.sessionGeneration}<OpenAIConnection />{/key}
   {/if}
+  {#key session.sessionGeneration}<ExternalAlertsSection />{/key}
 {/if}
 {#if session.user && session.workspaceAdmin}
   <MembersAdmin authStatus={session.authStatus} currentUser={session.user} projects={grantProjects} {confirmAction} onSelfChanged={refreshSignedInActor} />

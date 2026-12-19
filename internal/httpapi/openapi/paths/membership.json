@@ -60,6 +60,11 @@
       },
       "post": {
         "operationId": "createMember",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "summary": "Invite or create a human workspace member",
         "tags": [
           "Members"
@@ -126,6 +131,9 @@
           "Members"
         ],
         "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
           {
             "name": "member",
             "in": "path",

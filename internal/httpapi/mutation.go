@@ -85,81 +85,99 @@ func isBodyBearingMethod(method string) bool {
 	}
 }
 
-func (s *Server) mutation(w http.ResponseWriter, r *http.Request, identity auth.Identity, fn func() (int, []byte, string, error)) {
+func (s *Server) mutation(w http.ResponseWriter, r *http.Request, identity auth.Identity, fn func(*store.Store) (int, []byte, string, error)) {
 	s.mutationWithAdmission(w, r, identity, s.admitMutationRate, fn)
 }
 
 // mutationRateOnly is retained as an alias for lifecycle metadata callers;
 // all agent mutations now share the same short-lived rate admission.
-func (s *Server) mutationRateOnly(w http.ResponseWriter, r *http.Request, identity auth.Identity, fn func() (int, []byte, string, error)) {
+func (s *Server) mutationRateOnly(w http.ResponseWriter, r *http.Request, identity auth.Identity, fn func(*store.Store) (int, []byte, string, error)) {
 	s.mutationWithAdmission(w, r, identity, s.admitMutationRate, fn)
 }
 
-func (s *Server) mutationWithAdmission(w http.ResponseWriter, r *http.Request, identity auth.Identity, admit func(http.ResponseWriter, *http.Request, auth.Identity) bool, fn func() (int, []byte, string, error)) {
+func (s *Server) mutationWithAdmission(w http.ResponseWriter, r *http.Request, identity auth.Identity, admit func(http.ResponseWriter, *http.Request, auth.Identity) bool, fn func(*store.Store) (int, []byte, string, error)) {
 	if mutationIdentityIsLimited(identity) {
 		s.metricsValue().recordAgentMutation("attempted")
 	}
+	parts := mutationPath(r)
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-	if key == "" {
-		if !admit(w, r, identity) {
-			return
-		}
-		status, body, etag, err := fn()
-		if err != nil {
-			if mutationIdentityIsLimited(identity) {
-				s.metricsValue().recordAgentMutation("failed")
-			}
-			s.writeStoreErrorForIdentity(w, identity, err)
-			return
-		}
-		if mutationIdentityIsLimited(identity) {
-			s.metricsValue().recordAgentMutation("succeeded")
-		}
-		s.writeRaw(w, status, body, etag)
-		return
-	}
-	if len(key) > 255 {
-		s.writeError(w, http.StatusBadRequest, "invalid_idempotency_key", "Idempotency-Key is too long", nil)
+	if s.idempotencyReplay(w, r, identity) || !admit(w, r, identity) {
 		return
 	}
 	requestHash := idempotencyRequestHash(r, identity)
 	storeKey := idempotencyStoreKey(identity, key)
-	s.idemMu.Lock()
-	defer s.idemMu.Unlock()
-	record, found, err := s.Store.GetIdempotency(r.Context(), identity.Actor.ID, storeKey, r.Method, r.URL.Path, requestHash)
-	if err != nil {
-		s.writeStoreErrorForIdentity(w, identity, err)
-		return
-	}
-	if found {
-		if record.ResponseLocation != "" {
-			w.Header().Set("Location", record.ResponseLocation)
+	var record store.IdempotencyRecord
+	outcome := "failed"
+	err := s.Store.WithMutation(r.Context(), func(st *store.Store) error {
+		// An administrator may have changed access while we waited for the
+		// writer. Revalidate local authority without any external identity calls.
+		current, err := identity.ForWrite(st, r)
+		if err != nil {
+			return err
 		}
-		s.writeRaw(w, record.Status, record.ResponseBody, record.ETag)
-		return
-	}
-	if !admit(w, r, identity) {
-		return
-	}
-	status, body, etag, err := fn()
+		if current.Actor.ID != identity.Actor.ID || current.SessionID != identity.SessionID || idempotencyStoreKey(current, key) != storeKey || idempotencyRequestHash(r, current) != requestHash {
+			return store.ErrForbidden
+		}
+		if key != "" {
+			var found bool
+			record, found, err = st.GetIdempotency(r.Context(), identity.Actor.ID, storeKey, r.Method, r.URL.Path, requestHash)
+			if err != nil {
+				if found {
+					outcome = "mismatch"
+				}
+				return err
+			}
+			if found {
+				outcome = "replayed"
+				return nil
+			}
+		}
+		if err = verifyTaskWrite(st, r, current, parts); err != nil {
+			return err
+		}
+		record.Status, record.ResponseBody, record.ETag, err = fn(st)
+		if err != nil {
+			return err
+		}
+		record.ResponseLocation = w.Header().Get("Location")
+		if key == "" {
+			return nil
+		}
+		if err = st.SaveIdempotency(r.Context(), identity.Actor.ID, storeKey, r.Method, r.URL.Path, requestHash, record); err != nil {
+			outcome = "receipt_failed"
+			return err
+		}
+		return nil
+	})
 	if err != nil {
+		w.Header().Del("Location")
+		w.Header().Del("ETag")
 		if mutationIdentityIsLimited(identity) {
 			s.metricsValue().recordAgentMutation("failed")
 		}
-		s.writeStoreErrorForIdentity(w, identity, err)
-		return
-	}
-	if err := s.Store.SaveIdempotency(r.Context(), identity.Actor.ID, storeKey, r.Method, r.URL.Path, requestHash, store.IdempotencyRecord{Status: status, ResponseBody: body, ETag: etag, ResponseLocation: w.Header().Get("Location")}); err != nil {
-		if mutationIdentityIsLimited(identity) {
-			s.metricsValue().recordAgentMutation("failed")
+		if key != "" {
+			s.metricsValue().recordIdempotency(outcome)
 		}
 		s.writeStoreErrorForIdentity(w, identity, err)
 		return
 	}
-	if mutationIdentityIsLimited(identity) {
-		s.metricsValue().recordAgentMutation("succeeded")
+	if outcome != "replayed" {
+		outcome = "committed"
+		if mutationIdentityIsLimited(identity) {
+			s.metricsValue().recordAgentMutation("succeeded")
+		}
 	}
-	s.writeRaw(w, status, body, etag)
+	if key != "" {
+		s.metricsValue().recordIdempotency(outcome)
+	}
+	s.writeReceipt(w, record)
+}
+
+func (s *Server) writeReceipt(w http.ResponseWriter, record store.IdempotencyRecord) {
+	if record.ResponseLocation != "" {
+		w.Header().Set("Location", record.ResponseLocation)
+	}
+	s.writeRaw(w, record.Status, record.ResponseBody, record.ETag)
 }
 
 // idempotencyStoreKey keeps retries for one bearer credential isolated from a
@@ -189,19 +207,20 @@ func (s *Server) idempotencyReplay(w http.ResponseWriter, r *http.Request, ident
 	}
 	requestHash := idempotencyRequestHash(r, identity)
 	storeKey := idempotencyStoreKey(identity, key)
-	s.idemMu.Lock()
 	record, found, err := s.Store.GetIdempotency(r.Context(), identity.Actor.ID, storeKey, r.Method, r.URL.Path, requestHash)
-	s.idemMu.Unlock()
 	if err != nil {
-		s.writeStoreError(w, err)
+		if found {
+			s.metricsValue().recordIdempotency("mismatch")
+		} else {
+			s.metricsValue().recordIdempotency("failed")
+		}
+		s.writeStoreErrorForIdentity(w, identity, err)
 		return true
 	}
 	if !found {
 		return false
 	}
-	if record.ResponseLocation != "" {
-		w.Header().Set("Location", record.ResponseLocation)
-	}
-	s.writeRaw(w, record.Status, record.ResponseBody, record.ETag)
+	s.metricsValue().recordIdempotency("replayed")
+	s.writeReceipt(w, record)
 	return true
 }

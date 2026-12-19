@@ -14,7 +14,7 @@ func (s *Store) CountIssues(ctx context.Context, projectIDs []string) (int, erro
 	args := make([]any, 0, len(projectIDs))
 	query, args = appendProjectCeiling(query, args, projectIDs)
 	var count int
-	if err := s.DB.QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
+	if err := s.sql().QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
 		return 0, err
 	}
 	return count, nil
@@ -41,7 +41,7 @@ func (s *Store) CountMyWork(ctx context.Context, actorID string, projectIDs []st
 	}
 	query, args = appendProjectCeiling(query, args, projectIDs)
 	var count int
-	if err := s.DB.QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
+	if err := s.sql().QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
 		return 0, err
 	}
 	return count, nil
@@ -64,7 +64,7 @@ func (s *Store) CountReopenedIssues(ctx context.Context, projectIDs []string, si
 	args := []any{since.UTC().Format(time.RFC3339Nano), asOf.UTC().Format(time.RFC3339Nano)}
 	query, args = appendProjectCeiling(query, args, projectIDs)
 	var count int
-	if err := s.DB.QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
+	if err := s.sql().QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
 		return 0, err
 	}
 	return count, nil

@@ -485,7 +485,26 @@ if (( PRIVATE_TAILNET_PROFILE == 1 )); then
 fi
 install -m 0755 "$ROOT_DIR/deploy/helm-backup.sh" "$BUNDLE_DIR/roadmap-backup.sh"
 install -m 0755 "$ROOT_DIR/deploy/helm-restore.sh" "$BUNDLE_DIR/roadmap-restore.sh"
-install -m 0755 "$ROOT_DIR/deploy/helm-rollback.sh" "$BUNDLE_DIR/roadmap-rollback.sh"
+# Keep the signed Roadmap v1 envelope intact. Package the same writer
+# policy used by the image controllers into the standalone guest helper.
+bundle_rollback_helper() {
+	local source_dir=$1 target=$2 source="$1/helm-rollback.sh"
+	[[ $(grep -c '^# Begin embedded rollback preflight$' "$source") = 1 ]]
+	[[ $(grep -c '^# End embedded rollback preflight$' "$source") = 1 ]]
+	{
+		sed '/^# Begin embedded rollback preflight$/,$d' "$source"
+		cat <<'OPEN_WRITER_POLICY'
+writer_preflight() {
+	python3 -I -B - "$@" <<'HELM_WRITER_POLICY'
+OPEN_WRITER_POLICY
+		cat "$source_dir/rollback_preflight.py"
+		printf '%s\n' 'HELM_WRITER_POLICY' '}'
+		sed -n '/^# End embedded rollback preflight$/,$p' "$source"
+	} > "$target"
+	bash -n "$target"
+	chmod 0755 "$target"
+}
+bundle_rollback_helper "$ROOT_DIR/deploy" "$BUNDLE_DIR/roadmap-rollback.sh"
 install -m 0644 "$ROOT_DIR/deploy/helm-backup.service" "$BUNDLE_DIR/roadmap-backup.service"
 install -m 0644 "$ROOT_DIR/deploy/helm-backup.timer" "$BUNDLE_DIR/roadmap-backup.timer"
 install -m 0644 "$ROOT_DIR/deploy/helm.service" "$BUNDLE_DIR/roadmap.service"

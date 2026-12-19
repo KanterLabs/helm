@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -61,6 +62,9 @@ func (s *Server) dispatchAttachments(w http.ResponseWriter, r *http.Request, ide
 		scope = "tasks:write"
 	}
 	if !requireScope(w, identity, scope) {
+		return true
+	}
+	if len(parts) == 4 && (r.Method == http.MethodPatch || r.Method == http.MethodDelete) && s.idempotencyReplay(w, r, identity) {
 		return true
 	}
 	task, err := s.Store.ResolveTaskReference(r.Context(), parts[1])
@@ -174,9 +178,6 @@ func (s *Server) mutateAttachment(w http.ResponseWriter, r *http.Request, identi
 		s.writeStoreError(w, err)
 		return
 	}
-	if !s.admitMutationRate(w, r, identity) {
-		return
-	}
 	if r.Method == http.MethodPatch {
 		var input struct {
 			Caption        *string `json:"caption"`
@@ -209,17 +210,24 @@ func (s *Server) mutateAttachment(w http.ResponseWriter, r *http.Request, identi
 		s.writeError(w, 400, "invalid_request", err.Error(), nil)
 		return
 	}
-	updated, err := s.Store.UpdateAttachment(r.Context(), a.ID, identity.Actor.ID, version, identity.IsAdmin(), r.Method == http.MethodDelete, a.Caption, a.CommitSHA, a.Build, a.ViewportWidth, a.ViewportHeight)
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	if r.Method == http.MethodDelete {
-		w.WriteHeader(204)
-		return
-	}
-	w.Header().Set("ETag", attachmentETag(updated))
-	s.writeJSON(w, 200, updated)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		current, err := st.GetAttachment(r.Context(), a.ID)
+		if err != nil {
+			return 0, nil, "", err
+		}
+		if current.TaskID != a.TaskID || !identity.CanProject(current.ProjectID) {
+			return 0, nil, "", store.ErrForbidden
+		}
+		updated, err := st.UpdateAttachment(r.Context(), a.ID, identity.Actor.ID, version, identity.IsAdmin(), r.Method == http.MethodDelete, a.Caption, a.CommitSHA, a.Build, a.ViewportWidth, a.ViewportHeight)
+		if err != nil {
+			return 0, nil, "", err
+		}
+		if r.Method == http.MethodDelete {
+			return http.StatusNoContent, nil, "", nil
+		}
+		body, err := json.Marshal(updated)
+		return http.StatusOK, body, attachmentETag(updated), err
+	})
 }
 func validateAttachmentMetadata(a store.Attachment) error {
 	if len(a.Caption) > 2000 || len(a.CommitSHA) > 128 || len(a.Build) > 200 || a.ViewportWidth < 0 || a.ViewportHeight < 0 || a.ViewportWidth > 100000 || a.ViewportHeight > 100000 || strings.ContainsAny(a.CommitSHA+a.Build, "\r\n\x00") {

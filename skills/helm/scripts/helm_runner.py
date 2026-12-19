@@ -92,8 +92,6 @@ def main():
     args.workload = args.workload[1:]
     try:
         config = load_config()
-        if config.url_source == 'default':
-            raise RunnerError('configure the trusted Helm origin explicitly')
         interrupt = threading.Event()
         for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(signum, lambda *_: interrupt.set())

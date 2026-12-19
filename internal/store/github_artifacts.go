@@ -140,7 +140,7 @@ func (s *Store) ListGithubArtifacts(ctx context.Context, taskID string) ([]Githu
 	return artifacts, nil
 }
 func (s *Store) GetGithubArtifact(ctx context.Context, taskID, artifactID string) (GithubArtifact, error) {
-	row := s.DB.QueryRowContext(ctx, `SELECT `+githubArtifactColumns+` FROM task_artifacts ta JOIN github_artifacts a ON a.id=ta.artifact_id JOIN tasks t ON t.id=ta.task_id AND t.project_id=a.project_id LEFT JOIN github_project_settings g ON g.project_id=a.project_id WHERE ta.task_id=? AND a.id=? AND t.deleted_at IS NULL`, taskID, artifactID)
+	row := s.sql().QueryRowContext(ctx, `SELECT `+githubArtifactColumns+` FROM task_artifacts ta JOIN github_artifacts a ON a.id=ta.artifact_id JOIN tasks t ON t.id=ta.task_id AND t.project_id=a.project_id LEFT JOIN github_project_settings g ON g.project_id=a.project_id WHERE ta.task_id=? AND a.id=? AND t.deleted_at IS NULL`, taskID, artifactID)
 	a, err := scanGithubArtifact(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
@@ -162,7 +162,7 @@ func (s *Store) ListGithubArtifactsForTasks(ctx context.Context, taskIDs []strin
 	for i, id := range taskIDs {
 		args[i] = id
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+githubArtifactColumns+` FROM task_artifacts ta JOIN github_artifacts a ON a.id=ta.artifact_id JOIN tasks t ON t.id=ta.task_id AND t.project_id=a.project_id LEFT JOIN github_project_settings g ON g.project_id=a.project_id WHERE t.deleted_at IS NULL AND ta.task_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")+`) ORDER BY ta.task_id,a.created_at,a.id`, args...)
+	rows, err := s.sql().QueryContext(ctx, `SELECT `+githubArtifactColumns+` FROM task_artifacts ta JOIN github_artifacts a ON a.id=ta.artifact_id JOIN tasks t ON t.id=ta.task_id AND t.project_id=a.project_id LEFT JOIN github_project_settings g ON g.project_id=a.project_id WHERE t.deleted_at IS NULL AND ta.task_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")+`) ORDER BY ta.task_id,a.created_at,a.id`, args...)
 	if err != nil {
 		return nil, err
 	}
