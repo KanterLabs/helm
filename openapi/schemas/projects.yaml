@@ -65,8 +65,12 @@ components:
           description: Number of nondeleted cards across all nonarchived Active columns in the project.
         active_task_limit:
           type: integer
-          const: 5
-          description: Maximum number of cards allowed to enter Active in the project.
+          minimum: 1
+          default: 5
+          description: Maximum occupancy for new Active entries. A reduction leaves existing cards in place.
+        capacity_configurable:
+          type: boolean
+          description: The deployment allows administrators to change this project's limit.
         overdue_task_count:
           type: integer
           minimum: 0
@@ -205,6 +209,18 @@ components:
         checklist_completion_policy:
           $ref: "#/components/schemas/ChecklistCompletionPolicy"
           description: Warn by default, or require every checklist item before completion.
+        active_task_limit:
+          type: integer
+          minimum: 1
+          description: Requires capacity_reason, administrator access, the setting gate and If-Match.
+        capacity_reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Nonblank explanation recorded with the previous and new limits.
+      dependentRequired:
+        active_task_limit: [capacity_reason]
+        capacity_reason: [active_task_limit]
       additionalProperties: false
     ProjectMutationSummary:
       type: object

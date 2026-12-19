@@ -79,7 +79,7 @@ func (s *Store) GithubRefreshCandidates(ctx context.Context, limit int) ([]Githu
 	if limit < 1 || limit > 8 {
 		limit = 8
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT a.id,MIN(ta.task_id) FROM github_artifacts a JOIN task_artifacts ta ON ta.artifact_id=a.id JOIN tasks t ON t.id=ta.task_id AND t.deleted_at IS NULL JOIN github_project_repositories r ON r.project_id=a.project_id AND r.repository=a.repository WHERE (a.refresh_after='' OR julianday(a.refresh_after)<=julianday('now')) AND (a.snapshot_json IS NULL OR json_extract(a.snapshot_json,'$.state')='open') GROUP BY a.id ORDER BY a.refresh_after,a.id LIMIT ?`, limit)
+	rows, err := s.sql().QueryContext(ctx, `SELECT a.id,MIN(ta.task_id) FROM github_artifacts a JOIN task_artifacts ta ON ta.artifact_id=a.id JOIN tasks t ON t.id=ta.task_id AND t.deleted_at IS NULL JOIN github_project_repositories r ON r.project_id=a.project_id AND r.repository=a.repository WHERE (a.refresh_after='' OR julianday(a.refresh_after)<=julianday('now')) AND (a.snapshot_json IS NULL OR json_extract(a.snapshot_json,'$.state')='open') GROUP BY a.id ORDER BY a.refresh_after,a.id LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}

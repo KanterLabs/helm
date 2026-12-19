@@ -30,7 +30,7 @@ func (s *Store) listProjectTimelineHistory(ctx context.Context, projectID string
 	}
 	query += ` ORDER BY created_at DESC, timeline_event_cursor DESC, id DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func (s *Store) listProjectTimelineComments(ctx context.Context, projectID strin
 	}
 	query += ` ORDER BY created_at DESC, timeline_event_cursor DESC, id DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ func (s *Store) listProjectTimelineEvents(ctx context.Context, projectID string,
 	}
 	query += ` ORDER BY created_at DESC, cursor DESC, id DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

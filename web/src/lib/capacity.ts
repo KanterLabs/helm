@@ -7,6 +7,15 @@ export function projectCapacity(project: Project | undefined) {
   return { count, limit };
 }
 
+export function capacitySummary(count: number, limit: number) {
+  if (count < limit) {
+    const free = limit - count;
+    return `${free} free slot${free === 1 ? '' : 's'}`;
+  }
+  const exits = count - limit + 1;
+  return `${exits} exit${exits === 1 ? '' : 's'} to open one slot`;
+}
+
 export function projectCapacityAction(count?: number, limit?: number) {
   const slots = count !== undefined && limit !== undefined ? count - limit + 1 : 1;
   return slots > 1

@@ -7,6 +7,7 @@
   export let user: Actor;
   /** Whether the New ticket form is open; the workspace renders the form. */
   export let creating = false;
+  export let pending = false;
 
   let connectOpen = false;
   // Admins see at a glance whether this Helm is reachable from the internet.
@@ -46,7 +47,7 @@
   </div>
   <div class="tickets-heading-actions">
     <button class="button quiet-button" type="button" aria-expanded={connectOpen} on:click={toggleConnect}>⇄ Connect apps{#if publicAccess?.active}<span class={`public-pill pill-${publicAccess.connector.state}`} title={`Public URL https://${publicAccess.active.hostname} is ${publicAccess.connector.state === 'connected' ? 'live' : publicAccess.connector.state}`} data-public-pill>● Public</span>{/if}</button>
-    <button class="button primary" type="button" on:click={() => { creating = !creating; }} aria-expanded={creating}>＋ New ticket</button>
+    <button class="button primary" type="button" disabled={pending} on:click={() => { creating = !creating; }} aria-expanded={creating}>＋ New ticket</button>
   </div>
 </header>
 

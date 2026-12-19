@@ -155,7 +155,7 @@ func (s *Store) hierarchySummaryAt(ctx context.Context, taskID, projectID string
 		"completed": 0,
 	}}
 	var completed, blocked int
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(1),
+	if err := s.sql().QueryRowContext(ctx, `SELECT COUNT(1),
 		COALESCE(SUM(CASE WHEN c.semantic_state='completed' THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN c.semantic_state='blocked' OR EXISTS (
 			SELECT 1
@@ -179,7 +179,7 @@ func (s *Store) hierarchySummaryAt(ctx context.Context, taskID, projectID string
 	if summary.ChildCount > 0 {
 		summary.CompletionPercent = float64(completed) * 100 / float64(summary.ChildCount)
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT c.semantic_state, COUNT(1)
+	rows, err := s.sql().QueryContext(ctx, `SELECT c.semantic_state, COUNT(1)
 		FROM tasks child
 		JOIN columns c ON c.id=child.column_id
 		WHERE child.parent_task_id=?
@@ -204,10 +204,10 @@ func (s *Store) hierarchySummaryAt(ctx context.Context, taskID, projectID string
 	}
 	rows.Close()
 	cutoff := agentWorkStaleCutoff(at)
-	if err := s.DB.QueryRowContext(ctx, `SELECT
+	if err := s.sql().QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(CASE WHEN child.completed_at IS NULL AND aw.task_id IS NOT NULL THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN child.completed_at IS NULL AND aw.task_id IS NOT NULL
-			AND (aw.state IN ('waiting', 'handoff') OR julianday(aw.updated_at) <= julianday(?)) THEN 1 ELSE 0 END), 0),
+			AND `+actionablePulseSQL+` THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN child.completed_at IS NULL AND aw.task_id IS NOT NULL
 			AND julianday(aw.updated_at) <= julianday(?) THEN 1 ELSE 0 END), 0)
 		FROM tasks child
@@ -228,7 +228,7 @@ func (s *Store) populateTaskHierarchy(ctx context.Context, task *Task) error {
 
 func (s *Store) populateTaskHierarchyAt(ctx context.Context, task *Task, at time.Time) error {
 	if task.ParentTaskID != nil {
-		parent, err := hierarchyTaskByID(ctx, s.DB, *task.ParentTaskID)
+		parent, err := hierarchyTaskByID(ctx, s.sql(), *task.ParentTaskID)
 		if err == nil && parent.ProjectID == task.ProjectID {
 			reference, referenceErr := s.hierarchyReferenceAt(ctx, parent, at)
 			if referenceErr != nil {
@@ -261,7 +261,7 @@ func (s *Store) hierarchySummaryIntoAt(ctx context.Context, task *Task, at time.
 }
 
 func (s *Store) listHierarchyChildren(ctx context.Context, task hierarchyTask) ([]TaskHierarchyReference, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT child.id, child.project_id, p.key, child.number,
+	rows, err := s.sql().QueryContext(ctx, `SELECT child.id, child.project_id, p.key, child.number,
 		child.title, child.kind, child.column_id, c.semantic_state, child.version,
 		child.parent_task_id, child.completed_at
 		FROM tasks child
@@ -299,7 +299,7 @@ func (s *Store) listHierarchyChildren(ctx context.Context, task hierarchyTask) (
 }
 
 func (s *Store) listHierarchyAncestors(ctx context.Context, task hierarchyTask) ([]TaskHierarchyReference, error) {
-	rows, err := s.DB.QueryContext(ctx, `WITH RECURSIVE ancestors(id, depth) AS (
+	rows, err := s.sql().QueryContext(ctx, `WITH RECURSIVE ancestors(id, depth) AS (
 		SELECT parent_task_id, 1
 		FROM tasks
 		WHERE id=? AND parent_task_id IS NOT NULL
@@ -350,7 +350,7 @@ func (s *Store) listHierarchyAncestors(ctx context.Context, task hierarchyTask) 
 }
 
 func (s *Store) listHierarchyDescendants(ctx context.Context, task hierarchyTask) ([]TaskHierarchyReference, error) {
-	rows, err := s.DB.QueryContext(ctx, `WITH RECURSIVE descendants(id, depth) AS (
+	rows, err := s.sql().QueryContext(ctx, `WITH RECURSIVE descendants(id, depth) AS (
 		SELECT id, 0 FROM tasks WHERE id=?
 		UNION ALL
 		SELECT child.id, descendants.depth + 1
@@ -401,7 +401,7 @@ func (s *Store) listHierarchyDescendants(ctx context.Context, task hierarchyTask
 // GetTaskHierarchy returns a bounded parent/child/ancestor view. Every
 // collection is initialized to an empty array for stable JSON contracts.
 func (s *Store) GetTaskHierarchy(ctx context.Context, reference string) (TaskHierarchy, error) {
-	task, err := resolveHierarchyTask(ctx, s.DB, reference)
+	task, err := resolveHierarchyTask(ctx, s.sql(), reference)
 	if err != nil {
 		return TaskHierarchy{}, err
 	}
@@ -411,7 +411,7 @@ func (s *Store) GetTaskHierarchy(ctx context.Context, reference string) (TaskHie
 		Descendants: make([]TaskHierarchyReference, 0),
 	}
 	if task.ParentTaskID.Valid {
-		parent, parentErr := resolveHierarchyTask(ctx, s.DB, task.ParentTaskID.String)
+		parent, parentErr := resolveHierarchyTask(ctx, s.sql(), task.ParentTaskID.String)
 		if parentErr == nil && parent.ProjectID == task.ProjectID {
 			parentReference, referenceErr := s.hierarchyReference(ctx, parent)
 			if referenceErr != nil {
@@ -440,7 +440,7 @@ func (s *Store) GetTaskHierarchy(ctx context.Context, reference string) (TaskHie
 }
 
 func (s *Store) ListTaskChildren(ctx context.Context, reference string) ([]TaskHierarchyReference, error) {
-	task, err := resolveHierarchyTask(ctx, s.DB, reference)
+	task, err := resolveHierarchyTask(ctx, s.sql(), reference)
 	if err != nil {
 		return nil, err
 	}
@@ -448,7 +448,7 @@ func (s *Store) ListTaskChildren(ctx context.Context, reference string) ([]TaskH
 }
 
 func (s *Store) ListTaskAncestors(ctx context.Context, reference string) ([]TaskHierarchyReference, error) {
-	task, err := resolveHierarchyTask(ctx, s.DB, reference)
+	task, err := resolveHierarchyTask(ctx, s.sql(), reference)
 	if err != nil {
 		return nil, err
 	}
@@ -456,7 +456,7 @@ func (s *Store) ListTaskAncestors(ctx context.Context, reference string) ([]Task
 }
 
 func (s *Store) ListTaskDescendants(ctx context.Context, reference string) ([]TaskHierarchyReference, error) {
-	task, err := resolveHierarchyTask(ctx, s.DB, reference)
+	task, err := resolveHierarchyTask(ctx, s.sql(), reference)
 	if err != nil {
 		return nil, err
 	}

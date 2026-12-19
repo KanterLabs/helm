@@ -11,7 +11,7 @@ import (
 // column restores normal backlog selection, without recreating user columns.
 func (s *Store) backlogIntakeColumn(ctx context.Context, projectID, kind string) (Column, error) {
 	preferBugs := kind == bugKind
-	row := s.DB.QueryRowContext(ctx, columnSelect+` WHERE project_id = ? AND semantic_state = 'backlog' AND archived_at IS NULL
+	row := s.sql().QueryRowContext(ctx, columnSelect+` WHERE project_id = ? AND semantic_state = 'backlog' AND archived_at IS NULL
 		ORDER BY (lower(trim(name)) = 'bugs') = ? DESC, position, id LIMIT 1`, projectID, preferBugs)
 	column, err := columnFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {

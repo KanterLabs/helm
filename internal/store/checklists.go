@@ -100,7 +100,7 @@ func checklistItemFromRow(scanner interface{ Scan(...any) error }) (TaskChecklis
 const checklistItemColumns = `id, task_id, text, position, completed, completed_at, completed_by, created_at, updated_at`
 
 func (s *Store) listTaskChecklistItems(ctx context.Context, taskID string) ([]TaskChecklistItem, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+checklistItemColumns+` FROM task_checklist_items WHERE task_id=? ORDER BY position, id`, taskID)
+	rows, err := s.sql().QueryContext(ctx, `SELECT `+checklistItemColumns+` FROM task_checklist_items WHERE task_id=? ORDER BY position, id`, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -126,11 +126,11 @@ func (s *Store) populateTaskChecklist(ctx context.Context, task *Task) error {
 		task.Checklist = []TaskChecklistItem{}
 	}
 	var total, completed int
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(1), COALESCE(SUM(completed), 0) FROM task_checklist_items WHERE task_id=?`, task.ID).Scan(&total, &completed); err != nil {
+	if err := s.sql().QueryRowContext(ctx, `SELECT COUNT(1), COALESCE(SUM(completed), 0) FROM task_checklist_items WHERE task_id=?`, task.ID).Scan(&total, &completed); err != nil {
 		return err
 	}
 	policy := "warn"
-	if err := s.DB.QueryRowContext(ctx, `SELECT checklist_completion_policy FROM projects WHERE id=?`, task.ProjectID).Scan(&policy); err != nil {
+	if err := s.sql().QueryRowContext(ctx, `SELECT checklist_completion_policy FROM projects WHERE id=?`, task.ProjectID).Scan(&policy); err != nil {
 		return err
 	}
 	if policy != "require" {

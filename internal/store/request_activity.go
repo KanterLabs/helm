@@ -119,7 +119,7 @@ func (s *Store) RequestActivitySince(ctx context.Context, since, now time.Time, 
 	sinceText := since.Format(time.RFC3339)
 	result := RequestActivity{Since: sinceText, Hourly: []RequestHour{}, Daily: []RequestDay{}, TopActors: []RequestActor{}}
 
-	if err := scanCounts(s.DB.QueryRowContext(ctx, `SELECT `+requestKindSums+` FROM request_activity_hourly WHERE hour >= ?`, sinceText), nil, &result.RequestCounts); err != nil {
+	if err := scanCounts(s.sql().QueryRowContext(ctx, `SELECT `+requestKindSums+` FROM request_activity_hourly WHERE hour >= ?`, sinceText), nil, &result.RequestCounts); err != nil {
 		return result, err
 	}
 	if result.Total > 0 {
@@ -158,7 +158,7 @@ func (s *Store) RequestActivitySince(ctx context.Context, since, now time.Time, 
 		return result, err
 	}
 
-	rows, err := s.DB.QueryContext(ctx, `SELECT r.actor_id, COALESCE(a.name, ''), MAX(r.actor_kind),
+	rows, err := s.sql().QueryContext(ctx, `SELECT r.actor_id, COALESCE(a.name, ''), MAX(r.actor_kind),
 			SUM(r.requests), SUM(r.errors), SUM(r.duration_ms_sum), MAX(r.last_seen_at)
 		FROM request_activity_hourly r LEFT JOIN actors a ON a.id=r.actor_id
 		WHERE r.hour >= ? AND r.actor_id <> ''
@@ -184,7 +184,7 @@ func (s *Store) RequestActivitySince(ctx context.Context, since, now time.Time, 
 }
 
 func (s *Store) scanRequestGroups(ctx context.Context, query, arg string, apply func(string, RequestCounts)) error {
-	rows, err := s.DB.QueryContext(ctx, query, arg)
+	rows, err := s.sql().QueryContext(ctx, query, arg)
 	if err != nil {
 		return err
 	}

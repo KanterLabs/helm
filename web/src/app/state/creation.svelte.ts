@@ -5,6 +5,7 @@ import type { TaskCreation } from '../types';
 class CreationState {
   showProjectModal = $state.raw(false);
   projectCreating = $state.raw(false);
+  ticketCreating = $state.raw(false);
   projectFormError = $state.raw('');
   projectKeyDraft = $state.raw('');
   projectNameDraft = $state.raw('');

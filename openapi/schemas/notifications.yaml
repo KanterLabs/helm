@@ -128,6 +128,9 @@ components:
           type: boolean
         blockers:
           type: boolean
+        work_requests:
+          type: boolean
+          description: Receive work requests, decisions and expiry reminders. Disabling this leaves the review queue intact.
         state_changes:
           type: boolean
         updated_at:
@@ -143,6 +146,9 @@ components:
           type: boolean
         blockers:
           type: boolean
+        work_requests:
+          type: boolean
+          description: Receive work requests, decisions and expiry reminders. Disabling this leaves the review queue intact.
         state_changes:
           type: boolean
       additionalProperties: false

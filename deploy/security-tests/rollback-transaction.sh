@@ -93,6 +93,7 @@ if [[ "$(id -u)" -ne 0 ]]; then
 	sed -e '/must run as root/d' -e '/state directory owner is invalid/d' \
 		"$ROLLBACK" > "$rollback_test_script"
 	chmod 0755 "$rollback_test_script"
+	cp "$DEPLOY_DIR/rollback_preflight.py" "$fixture/rollback_preflight.py"
 fi
 
 rollback_systemctl() {
@@ -199,8 +200,17 @@ rollback_run_case() {
 	/usr/bin/install -d -m 0755 "$releases_dir" "$config_dir" "$service_state_dir"
 	chmod 0755 "$state_dir"
 	/usr/bin/install -d -m 0755 "$previous_dir" "$target_dir"
-	printf 'previous release binary\n' > "$previous_dir/roadmap"
-	printf 'target release binary\n' > "$target_dir/helm"
+	# Simulate a pre-046 guest with a real migration ledger. Both guest
+	# binaries expose their embedded metadata without touching customer data.
+	/usr/bin/install -d -m 0755 "$state_dir/data"
+	python3 - "$state_dir/data/roadmap.db" <<'PYTHON'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY)")
+    db.executemany("INSERT INTO schema_migrations VALUES (?)", [(v,) for v in range(1,46)])
+PYTHON
+	printf '#!/bin/sh\necho latest_schema_version=45\necho migration_digest=%064d\n' 0 > "$previous_dir/roadmap"
+	cp "$previous_dir/roadmap" "$target_dir/helm"
 	chmod 0755 "$previous_dir/roadmap" "$target_dir/helm"
 	(
 		cd "$previous_dir" && sha256sum roadmap > roadmap.sha256

@@ -14,7 +14,7 @@ import { loadMyWork, loadSidebarCounts } from './myWork';
 import { clearSavedBoards } from './offline';
 import { loadReleasesPage } from './releases/load';
 import { loadRoadmap } from './roadmap';
-import { canonicalizeProjectFocusLocation, getAuditIdFromLocation, getProjectSlugFromLocation, getTaskRouteFromLocation, isProjectAuditLocation, isProjectReleasesLocation, isProjectRoadmapLocation, isProjectTimelineLocation, navigate, openTaskFromRoute } from './routing';
+import { applyReviewRoute, canonicalizeProjectFocusLocation, getAuditIdFromLocation, getProjectSlugFromLocation, getTaskRouteFromLocation, isProjectAuditLocation, isProjectReleasesLocation, isProjectRoadmapLocation, isProjectTimelineLocation, navigate, openTaskFromRoute } from './routing';
 import { applySearchRouteFilters, loadSearch } from './search';
 import { loadAgents, loadCodexAccount } from './settings';
 import { board } from './state/board.svelte';
@@ -103,6 +103,7 @@ export async function loadProjects() {
     } else if (/^\/my-work\/?$/.test(path)) {
       roadmapData.roadmapProjectId = undefined;
       workspace.view = 'my-work';
+      applyReviewRoute();
       await loadMyWork();
     } else if (/^\/intake\/?$/.test(path)) {
       roadmapData.roadmapProjectId = undefined;

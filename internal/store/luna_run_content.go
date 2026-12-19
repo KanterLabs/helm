@@ -78,7 +78,7 @@ func (s *Store) GetLunaRunDetail(ctx context.Context, actorID, runID string) (Lu
 	var run LunaRun
 	var projectID, completedAt sql.NullString
 	var duration, outputBytes sql.NullInt64
-	err := s.DB.QueryRowContext(ctx, `SELECT id,actor_id,project_id,project_key,feature,outcome,model,effort,thread_id,turn_id,duration_ms,output_bytes,detail,started_at,completed_at FROM luna_runs WHERE actor_id=? AND id=?`, actorID, runID).Scan(
+	err := s.sql().QueryRowContext(ctx, `SELECT id,actor_id,project_id,project_key,feature,outcome,model,effort,thread_id,turn_id,duration_ms,output_bytes,detail,started_at,completed_at FROM luna_runs WHERE actor_id=? AND id=?`, actorID, runID).Scan(
 		&run.ID, &run.ActorID, &projectID, &run.ProjectKey, &run.Feature, &run.Outcome, &run.Model, &run.Effort, &run.ThreadID, &run.TurnID, &duration, &outputBytes, &run.Detail, &run.StartedAt, &completedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -105,7 +105,7 @@ func (s *Store) GetLunaRunDetail(ctx context.Context, actorID, runID string) (Lu
 
 	var content LunaRunContent
 	var inputTruncated, outputTruncated int
-	err = s.DB.QueryRowContext(ctx, `SELECT input_text,output_text,input_truncated,output_truncated FROM luna_run_content WHERE run_id=?`, run.ID).Scan(&content.InputText, &content.OutputText, &inputTruncated, &outputTruncated)
+	err = s.sql().QueryRowContext(ctx, `SELECT input_text,output_text,input_truncated,output_truncated FROM luna_run_content WHERE run_id=?`, run.ID).Scan(&content.InputText, &content.OutputText, &inputTruncated, &outputTruncated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return run, LunaRunContent{}, false, nil
 	}

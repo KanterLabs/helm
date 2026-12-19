@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { capacitySummary, projectCapacity } from '../../../lib/capacity';
+  import { workspace } from '../../state/workspace.svelte';
   import type { Task } from '../../../lib/types';
   import { live } from '../../state/live.svelte';
   import { activeTaskOwner } from '../../taskQueries';
 
   let { task, onCard = false }: { task: Task; onCard?: boolean } = $props();
+  const capacity = $derived(!onCard && projectCapacity(workspace.projects.find((p) => p.id === task.project_id)));
   const owner = $derived(activeTaskOwner(task, live.pulseClock));
   const nextAction = $derived(task.agent_work?.next_action?.trim() || task.next_action?.trim());
   const checklist = $derived(task.checklist_summary);
@@ -11,6 +14,9 @@
 
 <section class:on-card={onCard} class="active-work-summary" aria-label="Active task details">
   <dl>
+    {#if capacity}
+      <div><dt>In Progress</dt><dd>{capacity.count} of {capacity.limit} · {capacitySummary(capacity.count, capacity.limit)}</dd></div>
+    {/if}
     <div><dt>Owner</dt><dd>{owner}</dd></div>
     <div><dt>Next action</dt><dd>{nextAction || 'Not recorded'}</dd></div>
     <div>

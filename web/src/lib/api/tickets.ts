@@ -20,11 +20,11 @@ import { key, pathWithQuery, request } from './client';
 
 export const ticketsApi = {
   /** New tickets land in the ticket queue's Needs triage. */
-  createTicket: (input: { title: string; description?: string; priority?: Task['priority']; assignee?: string | null }) =>
+  createTicket: (input: { title: string; description?: string; priority?: Task['priority']; assignee?: string | null }, operationKey = key()) =>
     request<Task>('/tickets', {
       method: 'POST',
       body: input,
-      idempotencyKey: key()
+      idempotencyKey: operationKey
     }),
 
   /** Moves a ticket into a project; it gets that project's next key. */

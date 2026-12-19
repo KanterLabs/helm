@@ -19,6 +19,11 @@ export function syntheticPassword(label: string): string {
   return value;
 }
 
+/** Register another in-memory credential (agent token, session, fence) for the leak scan. */
+export function registerSecret(value: string): void {
+  if (value) secrets.add(value);
+}
+
 export function runId(): string {
   return `${Date.now().toString(36)}${randomBytes(3).toString('hex')}`;
 }

@@ -40,7 +40,7 @@ func (s *Store) activityAttachments(ctx context.Context, commentIDs, progressIDs
 			args = append(args, id)
 		}
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT COALESCE(l.comment_id,h.generated_comment_id), l.progress_id, `+attachmentColumns+`
+	rows, err := s.sql().QueryContext(ctx, `SELECT COALESCE(l.comment_id,h.generated_comment_id), l.progress_id, `+attachmentColumns+`
 		FROM task_attachment_links l JOIN task_attachments a ON a.id=l.attachment_id
 		LEFT JOIN task_agent_work_history h ON h.id=l.progress_id
 		LEFT JOIN comments c ON c.id=COALESCE(l.comment_id,h.generated_comment_id)

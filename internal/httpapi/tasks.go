@@ -169,8 +169,8 @@ func (s *Server) tasks(w http.ResponseWriter, r *http.Request, identity auth.Ide
 				return
 			}
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			task, err := s.Store.CreateTask(r.Context(), project.ID, input, identity.Actor.ID)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			task, err := st.CreateTask(r.Context(), project.ID, input, identity.Actor.ID)
 			if err != nil {
 				return 0, nil, "", err
 			}
@@ -329,8 +329,8 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request, identity auth.Iden
 				return
 			}
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			updated, err := s.Store.UpdateTaskWithClaimOverride(r.Context(), id, input, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin, agentAdmissionSession(r, identity)...)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			updated, err := st.UpdateTaskWithClaimOverride(r.Context(), id, input, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin, agentAdmissionSession(r, identity)...)
 			if err != nil {
 				return 0, nil, "", err
 			}
@@ -341,8 +341,8 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request, identity auth.Iden
 			return http.StatusOK, body, taskETag(updated), nil
 		})
 	case http.MethodDelete:
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			if err := s.Store.DeleteTaskWithClaimOverride(r.Context(), id, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin, agentAdmissionSession(r, identity)...); err != nil {
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			if err := st.DeleteTaskWithClaimOverride(r.Context(), id, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin, agentAdmissionSession(r, identity)...); err != nil {
 				return 0, nil, "", err
 			}
 			return http.StatusNoContent, nil, "", nil

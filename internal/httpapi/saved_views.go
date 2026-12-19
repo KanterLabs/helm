@@ -231,8 +231,8 @@ func (s *Server) savedViews(w http.ResponseWriter, r *http.Request, identity aut
 			s.writeSavedViewValidationError(w, err)
 			return
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			view, createErr := s.Store.CreateSavedView(r.Context(), identity.Actor.ID, input)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			view, createErr := st.CreateSavedView(r.Context(), identity.Actor.ID, input)
 			if createErr != nil {
 				return 0, nil, "", createErr
 			}
@@ -304,8 +304,8 @@ func (s *Server) savedView(w http.ResponseWriter, r *http.Request, identity auth
 				return
 			}
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			updated, updateErr := s.Store.UpdateSavedView(r.Context(), id, identity.Actor.ID, input)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			updated, updateErr := st.UpdateSavedView(r.Context(), id, identity.Actor.ID, input)
 			if updateErr != nil {
 				return 0, nil, "", updateErr
 			}
@@ -323,8 +323,8 @@ func (s *Server) savedView(w http.ResponseWriter, r *http.Request, identity auth
 		if s.idempotencyReplay(w, r, identity) {
 			return
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			if deleteErr := s.Store.DeleteSavedView(r.Context(), id, identity.Actor.ID); deleteErr != nil {
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			if deleteErr := st.DeleteSavedView(r.Context(), id, identity.Actor.ID); deleteErr != nil {
 				return 0, nil, "", deleteErr
 			}
 			return http.StatusNoContent, nil, "", nil

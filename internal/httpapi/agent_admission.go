@@ -85,7 +85,7 @@ func (s *Server) admitAgentWork(w http.ResponseWriter, r *http.Request, identity
 		writeTaskInputError(w, err)
 		return
 	}
-	if err := rejectJSONNull(fields, "task_key", "title", "description", "priority", "lease_seconds"); err != nil {
+	if err := rejectJSONNull(fields, "task_key", "title", "description", "priority", "priority_reason", "lease_seconds"); err != nil {
 		writeTaskInputError(w, err)
 		return
 	}

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"github.com/KanterLabs/helm/internal/store"
 	"net/http"
 	"strconv"
 	"strings"
@@ -70,8 +71,8 @@ func (s *Server) agentNotes(w http.ResponseWriter, r *http.Request, identity aut
 		writeTaskInputError(w, err)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		note, err := s.Store.CreateAgentNote(r.Context(), task.ID, identity.Actor.ID, input.Category, input.Body, input.Evidence)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		note, err := st.CreateAgentNote(r.Context(), task.ID, identity.Actor.ID, input.Category, input.Body, input.Evidence)
 		if err != nil {
 			return 0, nil, "", err
 		}
@@ -133,8 +134,8 @@ func (s *Server) agentNoteMutation(w http.ResponseWriter, r *http.Request, ident
 	}
 	allowAdmin := !identity.IsToken && identity.Actor.Admin
 	if r.Method == http.MethodDelete {
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			if err := s.Store.ResolveAgentNote(r.Context(), task.ID, noteID, identity.Actor.ID, version, allowAdmin); err != nil {
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			if err := st.ResolveAgentNote(r.Context(), task.ID, noteID, identity.Actor.ID, version, allowAdmin); err != nil {
 				return 0, nil, "", err
 			}
 			return http.StatusNoContent, nil, `"v` + strconv.FormatInt(version+1, 10) + `"`, nil
@@ -146,8 +147,8 @@ func (s *Server) agentNoteMutation(w http.ResponseWriter, r *http.Request, ident
 		writeTaskInputError(w, err)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		note, err := s.Store.UpdateAgentNote(r.Context(), task.ID, noteID, identity.Actor.ID, input.Category, input.Body, input.Evidence, version, allowAdmin)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		note, err := st.UpdateAgentNote(r.Context(), task.ID, noteID, identity.Actor.ID, input.Category, input.Body, input.Evidence, version, allowAdmin)
 		if err != nil {
 			return 0, nil, "", err
 		}

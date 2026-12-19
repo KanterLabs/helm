@@ -122,6 +122,9 @@ func (s *Server) importPortable(w http.ResponseWriter, r *http.Request, identity
 	if !requireScope(w, identity, "projects:write") || !requireScope(w, identity, "tasks:write") {
 		return
 	}
+	if !isPortableBundleUpload(r) && s.idempotencyReplay(w, r, identity) {
+		return
+	}
 	targetProjectID := ""
 	if projectRoute {
 		project, err := s.Store.GetProject(r.Context(), reference)
@@ -242,8 +245,8 @@ func (s *Server) importPortable(w http.ResponseWriter, r *http.Request, identity
 			s.writeJSON(w, http.StatusOK, report)
 			return
 		}
-		s.mutationRateOnly(w, r, identity, func() (int, []byte, string, error) {
-			report, err := s.Store.ImportPortable(r.Context(), archive, options)
+		s.mutationRateOnly(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			report, err := st.ImportPortable(r.Context(), archive, options)
 			if err != nil {
 				return 0, nil, "", err
 			}
@@ -255,8 +258,8 @@ func (s *Server) importPortable(w http.ResponseWriter, r *http.Request, identity
 		})
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		report, err := s.Store.ImportPortable(r.Context(), archive, options)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		report, err := st.ImportPortable(r.Context(), archive, options)
 		if err != nil {
 			return 0, nil, "", err
 		}
@@ -277,6 +280,9 @@ func (s *Server) importTrello(w http.ResponseWriter, r *http.Request, identity a
 		return
 	}
 	if !requireScope(w, identity, "projects:write") || !requireScope(w, identity, "tasks:write") {
+		return
+	}
+	if !isPortableBundleUpload(r) && s.idempotencyReplay(w, r, identity) {
 		return
 	}
 	body, err := requestBodyData(r)
@@ -336,8 +342,8 @@ func (s *Server) importTrello(w http.ResponseWriter, r *http.Request, identity a
 			s.writeJSON(w, http.StatusOK, report)
 			return
 		}
-		s.mutationRateOnly(w, r, identity, func() (int, []byte, string, error) {
-			report, err := s.Store.ImportPortable(r.Context(), archive, options)
+		s.mutationRateOnly(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			report, err := st.ImportPortable(r.Context(), archive, options)
 			appendPortableWarnings(&report, warnings)
 			if err != nil {
 				return 0, nil, "", attachPortableWarnings(err, warnings)
@@ -350,8 +356,8 @@ func (s *Server) importTrello(w http.ResponseWriter, r *http.Request, identity a
 		})
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		report, err := s.Store.ImportPortable(r.Context(), archive, options)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		report, err := st.ImportPortable(r.Context(), archive, options)
 		appendPortableWarnings(&report, warnings)
 		if err != nil {
 			return 0, nil, "", attachPortableWarnings(err, warnings)

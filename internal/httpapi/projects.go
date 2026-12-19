@@ -85,8 +85,8 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request, identity auth.
 			}
 		}
 		projectInput := store.ProjectInput{Key: payload.Key, Slug: payload.Slug, Name: payload.Name, Description: payload.Description, Color: payload.Color, Favorite: payload.Favorite, ChecklistCompletionPolicy: payload.ChecklistCompletionPolicy}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			project, err := s.Store.CreateProject(r.Context(), projectInput, identity.Actor.ID)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			project, err := st.CreateProject(r.Context(), projectInput, identity.Actor.ID)
 			if err != nil {
 				return 0, nil, "", err
 			}
@@ -136,6 +136,8 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request, identity auth.I
 			Color                     *string `json:"color"`
 			Favorite                  *bool   `json:"favorite"`
 			Archived                  *bool   `json:"archived"`
+			ActiveTaskLimit           *int    `json:"active_task_limit"`
+			CapacityReason            *string `json:"capacity_reason"`
 			ChecklistCompletionPolicy *string `json:"checklist_completion_policy"`
 		}
 		fields, err := decodeJSONObject(r, &payload)
@@ -143,7 +145,7 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request, identity auth.I
 			s.writeError(w, http.StatusBadRequest, "invalid_json", "request body is invalid", nil)
 			return
 		}
-		if err := rejectJSONNull(fields, "key", "slug", "name", "description", "color", "favorite", "archived", "checklist_completion_policy"); err != nil {
+		if err := rejectJSONNull(fields, "key", "slug", "name", "description", "color", "favorite", "archived", "checklist_completion_policy", "active_task_limit", "capacity_reason"); err != nil {
 			s.writeStoreError(w, err)
 			return
 		}
@@ -153,11 +155,14 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request, identity auth.I
 				return
 			}
 		}
-		if payload.Key == nil && payload.Slug == nil && payload.Name == nil && payload.Description == nil && payload.Color == nil && payload.Favorite == nil && payload.Archived == nil && payload.ChecklistCompletionPolicy == nil {
+		if (payload.ActiveTaskLimit != nil || payload.CapacityReason != nil) && !requireAdmin(w, identity) {
+			return
+		}
+		if payload.ActiveTaskLimit == nil && payload.Key == nil && payload.Slug == nil && payload.Name == nil && payload.Description == nil && payload.Color == nil && payload.Favorite == nil && payload.Archived == nil && payload.ChecklistCompletionPolicy == nil {
 			s.writeError(w, http.StatusBadRequest, "invalid_request", "patch must include at least one project field", nil)
 			return
 		}
-		input := store.ProjectInput{Key: payload.Key, Slug: payload.Slug, Name: payload.Name, Description: payload.Description, Color: payload.Color, Favorite: payload.Favorite, Archived: payload.Archived, ChecklistCompletionPolicy: payload.ChecklistCompletionPolicy}
+		input := store.ProjectInput{Key: payload.Key, Slug: payload.Slug, Name: payload.Name, Description: payload.Description, Color: payload.Color, Favorite: payload.Favorite, Archived: payload.Archived, ChecklistCompletionPolicy: payload.ChecklistCompletionPolicy, ActiveTaskLimit: payload.ActiveTaskLimit, CapacityReason: payload.CapacityReason}
 		var expected *int64
 		if strings.TrimSpace(r.Header.Get("If-Match")) != "" {
 			version, versionErr := parseVersion(r)
@@ -167,8 +172,8 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request, identity auth.I
 			}
 			expected = &version
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			updated, err := s.Store.UpdateProjectWithVersion(r.Context(), project.ID, input, identity.Actor.ID, expected)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			updated, err := st.UpdateProjectWithVersion(r.Context(), project.ID, input, identity.Actor.ID, expected)
 			if err != nil {
 				return 0, nil, "", err
 			}

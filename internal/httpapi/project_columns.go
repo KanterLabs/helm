@@ -70,8 +70,8 @@ func (s *Server) columns(w http.ResponseWriter, r *http.Request, identity auth.I
 			return
 		}
 		input := store.ColumnInput{Name: payload.Name, SemanticState: payload.SemanticState, Position: payload.Position}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			column, err := s.Store.CreateColumn(r.Context(), project.ID, input, identity.Actor.ID)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			column, err := st.CreateColumn(r.Context(), project.ID, input, identity.Actor.ID)
 			if err != nil {
 				return 0, nil, "", err
 			}
@@ -146,8 +146,8 @@ func (s *Server) column(w http.ResponseWriter, r *http.Request, identity auth.Id
 		}
 		expected = &version
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, err := s.Store.UpdateColumnWithVersion(r.Context(), id, input, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin, expected)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, err := st.UpdateColumnWithVersion(r.Context(), id, input, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin, expected)
 		if err != nil {
 			return 0, nil, "", err
 		}

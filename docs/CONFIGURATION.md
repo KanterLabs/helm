@@ -21,6 +21,23 @@ startup.
 | `HELM_DEMO_SEED` | `false` (`true` in Compose) | Seed demo projects on first start; must be `false` in SSO modes. |
 | `HELM_RELEASE_SHA` | empty | 40-character commit the binary was built from, shown by `/api/v1` and checked by deployment tooling. |
 
+## Work requests
+
+Set `HELM_AGENT_WORKFLOW_V2=true` to enable new handoffs, questions and expiry reminders. The default is `false`. A compatible reader always advertises `agent_workflow_supported`. Disabling submissions keeps existing requests visible and protected, keeps their receipts available and lets reviewers finish their decisions. Administrators can recover a live claim or convert a held legacy handoff with a reason. Read the [activation and rollback instructions](OVERHAUL_OPERATIONS.md) before enabling a writer.
+
+## Agent priority and project capacity
+
+Both settings require `HELM_AGENT_WORKFLOW_V2=true`. Each is opt-in and can be disabled independently.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `HELM_AGENT_PRIORITY_V2` | `false` | Advertise `agent_priority_v2` in API discovery. Rank actionable owned work first, then priority, Active recovery, and stable task number. An urgent start or agent capture can pass lower priorities with an audited `priority_reason`. |
+| `HELM_CONFIGURABLE_CAPACITY` | `false` | Expose limit edits to human administrators. Enable only when every writer, including the rollback version, honors saved project limits. Disabling changes freezes the saved values. |
+
+Every project starts with five In Progress slots. In **Settings → Projects & columns**, choose a project, preview its new positive limit and give a reason. The project version protects the change. Existing work stays in place. An agent recovering an eligible Active task uses its current slot.
+
+At 15 of 5, ten exits reach the limit and eleven open one slot. Choose **Plan recovery** on the board to review owners, missing or expired claims and pending decisions across all Active columns. Select up to 100 eligible cards, preview the changes and confirm the move to Ready. A stale selection rolls back the whole batch. Reload the cards before trying again.
+
 ## Sign-in
 
 | Variable | Default | Meaning |
@@ -97,6 +114,13 @@ Public URLs, email addresses and guided Cloudflare setup are configured by
 [PUBLIC_ACCESS.md § Settings](PUBLIC_ACCESS.md#settings). The Coolify
 webhook intake (`HELM_COOLIFY_*`) is described in
 [COOLIFY_EMAIL_INTAKE_PLAN.md](COOLIFY_EMAIL_INTAKE_PLAN.md#implemented-v1-webhook-intake).
+
+## External alerts
+
+Optional and off by default. `HELM_EXTERNAL_ALERTS_ENABLED=true` with
+`HELM_EXTERNAL_ALERTS_WEBHOOK_URL` lets consenting people receive a minimal
+alert outside Helm. See [EXTERNAL_ALERTS.md](EXTERNAL_ALERTS.md) for every
+setting, the delivery limits and the rollback drill.
 
 ## Beta release switching
 

@@ -29,6 +29,7 @@
   import { board } from '../../state/board.svelte';
   import ActiveTaskSummary from './ActiveTaskSummary.svelte';
   import TaskWorkActions from './TaskWorkActions.svelte';
+  import ReviewDecision from '../review/ReviewDecision.svelte';
   import TriageSuggestion from './TriageSuggestion.svelte';
   import { drawer } from '../../state/drawer.svelte';
   import { live } from '../../state/live.svelte';
@@ -119,6 +120,7 @@
       </details>
     </section>
     <TaskDependencyStatus task={drawerTask} mode="notice" />
+    {#key drawerTask.id}<ReviewDecision task={drawerTask} />{/key}
     <TaskWorkActions task={drawerTask} />
     <button
       class="button quiet-button block-button"

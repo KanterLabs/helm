@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -45,6 +44,7 @@ type ReleaseWorkQueueSummary struct {
 	Required              int `json:"required"`
 	Completed             int `json:"completed"`
 	Claimable             int `json:"claimable"`
+	Unavailable           int `json:"unavailable,omitempty"`
 	Owned                 int `json:"owned"`
 	DependencyBlocked     int `json:"dependency_blocked"`
 	ManuallyBlocked       int `json:"manually_blocked"`
@@ -59,10 +59,12 @@ type ReleaseWorkQueueTask struct {
 }
 
 type ReleaseWorkQueueItem struct {
-	Task         ReleaseWorkQueueTask `json:"task"`
-	Relationship string               `json:"relationship"`
-	Disposition  string               `json:"disposition"`
-	BlockedBy    []TaskReference      `json:"blocked_by"`
+	Task          ReleaseWorkQueueTask `json:"task"`
+	Relationship  string               `json:"relationship"`
+	Disposition   string               `json:"disposition"`
+	Reason        string               `json:"reason,omitempty"`
+	UnlocksUrgent bool                 `json:"unlocks_urgent,omitempty"`
+	BlockedBy     []TaskReference      `json:"blocked_by"`
 }
 
 type releaseWorkQueueCursor struct {
@@ -78,13 +80,6 @@ type releaseWorkQueueCursor struct {
 type releaseQueueSnapshot struct {
 	ProjectRevision        int64
 	TaskCollectionRevision int64
-}
-
-type releaseQueueTask struct {
-	Task           Task
-	SemanticState  string
-	ColumnPosition int
-	Depth          int
 }
 
 func encodeReleaseWorkQueueCursor(cursor releaseWorkQueueCursor) string {
@@ -116,7 +111,7 @@ func decodeReleaseWorkQueueCursor(value string) (releaseWorkQueueCursor, error) 
 
 func (s *Store) releaseQueueProjectSnapshot(ctx context.Context, projectID string) (releaseQueueSnapshot, error) {
 	var snapshot releaseQueueSnapshot
-	if err := s.DB.QueryRowContext(ctx, `SELECT
+	if err := s.sql().QueryRowContext(ctx, `SELECT
 		COALESCE((SELECT MAX(cursor) FROM events WHERE project_id=?), 0),
 		COALESCE((SELECT task_collection_revision FROM projects WHERE id=?), 0)`, projectID, projectID).Scan(&snapshot.ProjectRevision, &snapshot.TaskCollectionRevision); err != nil {
 		return releaseQueueSnapshot{}, err
@@ -133,98 +128,6 @@ func releaseQueueChanged(expected releaseWorkQueueCursor, current releaseWorkQue
 		"current_project_revision":  current.ProjectRevision,
 	}
 	return &Error{Kind: errors.Join(ErrReleaseQueueChanged, ErrConflict), Message: "release work queue changed; restart pagination from the first page", Details: details}
-}
-
-func queueTaskFromRow(scanner interface{ Scan(...any) error }) (releaseQueueTask, error) {
-	var result releaseQueueTask
-	var assignee, claimed, claimExpiry, due, completed, parent, release sql.NullString
-	if err := scanner.Scan(&result.Task.ID, &result.Task.Number, &result.Task.ProjectID, &result.Task.Kind, &result.Task.ColumnID, &result.Task.Title, &result.Task.Description, &result.Task.Priority, &result.Task.Position, &assignee, &claimed, &claimExpiry, &due, &result.Task.Version, &completed, &result.Task.CreatedAt, &result.Task.UpdatedAt, &parent, &release, &result.SemanticState, &result.ColumnPosition); err != nil {
-		return releaseQueueTask{}, err
-	}
-	result.Task.Assignee = nullableString(assignee)
-	result.Task.ClaimedBy = nullableString(claimed)
-	result.Task.ClaimExpiresAt = nullableString(claimExpiry)
-	result.Task.DueAt = nullableString(due)
-	result.Task.CompletedAt = nullableString(completed)
-	result.Task.ParentTaskID = nullableString(parent)
-	result.Task.ParentID = result.Task.ParentTaskID
-	result.Task.ReleaseID = nullableString(release)
-	return result, nil
-}
-
-func (s *Store) loadReleaseQueueTasks(ctx context.Context, releaseID, projectID string) ([]releaseQueueTask, map[string][]string, error) {
-	cte := `WITH RECURSIVE required(task_id) AS (
-		SELECT id FROM tasks WHERE release_id=? AND project_id=? AND deleted_at IS NULL
-		UNION
-		SELECT dependency.prerequisite_task_id
-		FROM task_dependencies dependency
-		JOIN required current ON current.task_id=dependency.task_id
-		JOIN tasks dependent ON dependent.id=dependency.task_id AND dependent.project_id=? AND dependent.deleted_at IS NULL
-		JOIN tasks prerequisite ON prerequisite.id=dependency.prerequisite_task_id AND prerequisite.project_id=? AND prerequisite.deleted_at IS NULL
-	)
-	SELECT ` + taskColumns + `, c.semantic_state, c.position
-	FROM required
-	JOIN tasks t ON t.id=required.task_id AND t.project_id=? AND t.deleted_at IS NULL
-	JOIN columns c ON c.id=t.column_id
-	ORDER BY t.id`
-	rows, err := s.DB.QueryContext(ctx, cte, releaseID, projectID, projectID, projectID, projectID)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	result := make([]releaseQueueTask, 0)
-	byID := make(map[string]struct{})
-	for rows.Next() {
-		if len(result) >= maxReleaseQueueTasks+1 {
-			break
-		}
-		item, scanErr := queueTaskFromRow(rows)
-		if scanErr != nil {
-			return nil, nil, scanErr
-		}
-		result = append(result, item)
-		byID[item.Task.ID] = struct{}{}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, err
-	}
-	if len(result) > maxReleaseQueueTasks {
-		return nil, nil, invalid("release work queue exceeds the bounded scope", map[string]any{"limit": maxReleaseQueueTasks})
-	}
-
-	dependencies := make(map[string][]string, len(result))
-	edgeRows, err := s.DB.QueryContext(ctx, `WITH RECURSIVE required(task_id) AS (
-		SELECT id FROM tasks WHERE release_id=? AND project_id=? AND deleted_at IS NULL
-		UNION
-		SELECT dependency.prerequisite_task_id
-		FROM task_dependencies dependency
-		JOIN required current ON current.task_id=dependency.task_id
-		JOIN tasks dependent ON dependent.id=dependency.task_id AND dependent.project_id=? AND dependent.deleted_at IS NULL
-		JOIN tasks prerequisite ON prerequisite.id=dependency.prerequisite_task_id AND prerequisite.project_id=? AND prerequisite.deleted_at IS NULL
-	)
-	SELECT dependency.task_id, dependency.prerequisite_task_id
-	FROM task_dependencies dependency JOIN required ON required.task_id=dependency.task_id`, releaseID, projectID, projectID, projectID)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer edgeRows.Close()
-	for edgeRows.Next() {
-		var taskID, prerequisiteID string
-		if err := edgeRows.Scan(&taskID, &prerequisiteID); err != nil {
-			return nil, nil, err
-		}
-		if _, ok := byID[taskID]; !ok {
-			continue
-		}
-		if _, ok := byID[prerequisiteID]; !ok {
-			continue
-		}
-		dependencies[taskID] = append(dependencies[taskID], prerequisiteID)
-	}
-	if err := edgeRows.Err(); err != nil {
-		return nil, nil, err
-	}
-	return result, dependencies, nil
 }
 
 func (s *Store) GetReleaseWorkQueue(ctx context.Context, releaseID, actorID string, filter ReleaseWorkQueueFilter) (ReleaseWorkQueue, error) {
@@ -310,6 +213,28 @@ func (s *Store) GetReleaseWorkQueue(ctx context.Context, releaseID, actorID stri
 		}
 	}
 
+	priorityPolicy := AgentPriorityEnabled(ctx)
+	// The queue can show why work is unavailable even when no alternative
+	// fits. Keep project-wide ownership and capacity independent of Focus.
+	entryReason := ""
+	hasOwned := false
+	if priorityPolicy {
+		if err := agentEntryAvailability(ctx, s.sql(), release.ProjectID); err != nil {
+			switch {
+			case errors.Is(err, ErrProjectCapacityReached):
+				entryReason = "project_capacity_reached"
+			case errors.Is(err, ErrAgentTaskNotEligible):
+				entryReason = "no_active_column"
+			default:
+				return ReleaseWorkQueue{}, err
+			}
+		}
+		suggestions, err := agentAdmissionSuggestions(ctx, s.sql(), release.ProjectID, actorID, false, "")
+		if err != nil {
+			return ReleaseWorkQueue{}, err
+		}
+		hasOwned = len(suggestions) > 0 && suggestions[0].owned
+	}
 	stateAt := readAt
 	queueSummary := ReleaseWorkQueueSummary{}
 	queueItems := make([]ReleaseWorkQueueItem, 0, len(tasks))
@@ -348,8 +273,36 @@ func (s *Store) GetReleaseWorkQueue(ctx context.Context, releaseID, actorID stri
 			}
 			activeClaim := queueTaskClaimActive(item.Task, stateAt)
 			owned := activeClaim && item.Task.ClaimedBy != nil && *item.Task.ClaimedBy == actorID
+			reason := ""
+			awaiting := item.Task.WorkStatus != nil && item.Task.WorkStatus.Request != nil &&
+				(item.Task.WorkStatus.Request.Kind == "review" || item.Task.WorkStatus.Request.Kind == "waiting")
+			if awaiting {
+				reason = "awaiting_decision"
+			} else if priorityPolicy {
+				queueItem.UnlocksUrgent = item.UnlocksUrgent
+				candidate := agentAdmissionCandidate{
+					State: item.SemanticState, Assignee: nullableStringValue(item.Task.Assignee),
+					Archived: item.Archived, Released: release.ReleasedAt != nil || (item.Task.Release != nil && item.Task.Release.Status == "released"),
+				}
+				if blocker, _ := candidateBlocker(candidate, actorID); blocker != "" && blocker != "blocked" {
+					reason = blocker
+				} else if !activeClaim && len(queueItem.BlockedBy) == 0 && item.SemanticState != "blocked" {
+					switch {
+					case item.SemanticState != "active" && entryReason != "":
+						reason = entryReason
+					case item.SemanticState == "backlog" || (item.SemanticState == "ready" && item.Capture):
+						reason = "not_ready"
+					case hasOwned && !queueTaskOwned(item.Task, actorID):
+						reason = "owned_work"
+					}
+				}
+			}
 			switch {
-			case owned:
+			case reason != "":
+				queueItem.Disposition = "unavailable"
+				queueItem.Reason = reason
+				queueSummary.Unavailable++
+			case owned && (!priorityPolicy || (item.SemanticState != "blocked" && len(queueItem.BlockedBy) == 0)):
 				queueItem.Disposition = "owned"
 				queueSummary.Owned++
 			case crossRelease:
@@ -380,6 +333,20 @@ func (s *Store) GetReleaseWorkQueue(ctx context.Context, releaseID, actorID stri
 		}
 		left := byID[queueItems[i].Task.ID]
 		right := byID[queueItems[j].Task.ID]
+		if priorityPolicy && leftGroup == 1 {
+			leftOwned, rightOwned := queueTaskOwned(left.Task, actorID), queueTaskOwned(right.Task, actorID)
+			if leftOwned != rightOwned {
+				return leftOwned
+			}
+			if left.Task.Priority != right.Task.Priority {
+				return releaseQueuePriority(left.Task.Priority) < releaseQueuePriority(right.Task.Priority)
+			}
+			leftActive, rightActive := left.SemanticState == "active", right.SemanticState == "active"
+			if leftActive != rightActive {
+				return leftActive
+			}
+			return left.Task.Number < right.Task.Number
+		}
 		if left.Depth != right.Depth {
 			return left.Depth > right.Depth
 		}
@@ -441,25 +408,12 @@ func (s *Store) ReleaseWorkQueue(ctx context.Context, releaseID, actorID string,
 	return s.GetReleaseWorkQueue(ctx, releaseID, actorID, filter)
 }
 
-func (s *Store) enrichReleaseQueueTasks(ctx context.Context, tasks []releaseQueueTask, readAt time.Time) error {
-	plain := make([]Task, len(tasks))
-	for i := range tasks {
-		plain[i] = tasks[i].Task
-		if err := s.enrichTaskAt(ctx, &plain[i], readAt); err != nil {
-			return err
-		}
-	}
-	if err := s.populateTaskReleaseReferences(ctx, plain); err != nil {
-		return err
-	}
-	for i := range tasks {
-		tasks[i].Task = plain[i]
-	}
-	return nil
-}
-
 func queueTaskReference(task Task) TaskReference {
 	return TaskReference{ID: task.ID, Key: task.Key, Title: task.Title, CompletedAt: task.CompletedAt, Satisfied: task.CompletedAt != nil}
+}
+
+func queueTaskOwned(task Task, actorID string) bool {
+	return (task.Assignee != nil && *task.Assignee == actorID) || (task.ClaimedBy != nil && *task.ClaimedBy == actorID)
 }
 
 func queueTaskClaimActive(task Task, at time.Time) bool {

@@ -98,7 +98,7 @@ func decodeIntakeCursor(value, fingerprint string) (intakeCursor, error) {
 // bounded hash. Unreadable project writes do not invalidate scoped readers.
 func (s *Store) intakeSnapshot(ctx context.Context, projectIDs []string) (string, error) {
 	query, args := intakeProjectScope(`SELECT p.id,COALESCE(p.archived_at,''),p.updated_at,p.task_collection_revision,COALESCE((SELECT MAX(e.cursor) FROM events e WHERE e.project_id=p.id),0) FROM projects p WHERE 1=1`, nil, projectIDs)
-	rows, err := s.DB.QueryContext(ctx, query+` ORDER BY p.id`, args...)
+	rows, err := s.sql().QueryContext(ctx, query+` ORDER BY p.id`, args...)
 	if err != nil {
 		return "", err
 	}

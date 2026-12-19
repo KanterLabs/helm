@@ -66,7 +66,7 @@ func (s *Store) GetAuditRun(ctx context.Context, id string) (AuditRun, error) {
 }
 
 func (s *Store) getAuditRunSummary(ctx context.Context, id string) (AuditRun, error) {
-	row := s.DB.QueryRowContext(ctx, `SELECT `+auditRunColumns+` FROM audit_runs ar WHERE ar.id=?`, id)
+	row := s.sql().QueryRowContext(ctx, `SELECT `+auditRunColumns+` FROM audit_runs ar WHERE ar.id=?`, id)
 	run, err := auditRunFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AuditRun{}, notFound("audit run not found")
@@ -119,7 +119,7 @@ func (s *Store) listAuditRuns(ctx context.Context, projectIDs []string, allowAll
 	}
 	query += ` ORDER BY ar.started_at DESC, ar.id DESC LIMIT ? OFFSET ?`
 	args = append(args, limit+1, offset)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, err
 	}

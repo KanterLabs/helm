@@ -50,6 +50,14 @@ build: frontend
 
 test: e2e
 
+# Use the exact baseline and candidate executables under test. Add both
+# immutable local image IDs to exercise packaged upgrade and rollback.
+.PHONY: overhaul-test
+overhaul-test:
+	python3 -B test/e2e/overhaul-release.py --baseline "$(BASELINE)" --candidate "$(CANDIDATE)" \
+		--output "$(or $(OUTPUT),.artifacts/overhaul/release)" \
+		$(if $(BASELINE_IMAGE),--baseline-image "$(BASELINE_IMAGE)") $(if $(IMAGE),--image "$(IMAGE)")
+
 # Synthetic API/CLI receipts live under .artifacts/focus-<unique run>/.
 focus-test:
 	install -d .artifacts

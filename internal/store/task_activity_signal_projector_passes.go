@@ -16,7 +16,7 @@ const taskActivitySignalMissingRow = `NOT EXISTS (SELECT 1 FROM task_activity_si
 // as the processed cursor the first time any projector runs, before any seed
 // rebuild. One statement, so it is atomic; an existing row is kept.
 func (s *Store) ensureTaskActivitySignalProjection(ctx context.Context) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO task_activity_signal_projection(id, event_cursor, seeded_version, updated_at)
+	_, err := s.sql().ExecContext(ctx, `INSERT OR IGNORE INTO task_activity_signal_projection(id, event_cursor, seeded_version, updated_at)
 		SELECT 1, COALESCE(MAX(cursor), 0), 0, ? FROM events`, now())
 	return err
 }

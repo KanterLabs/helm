@@ -62,7 +62,7 @@ func (s *Store) ListNotifications(ctx context.Context, actorID string, filter No
 	}
 	query += ` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
 	args = append(args, filter.Limit+1, filter.Offset)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -121,7 +121,7 @@ func (s *Store) setNotificationRead(ctx context.Context, actorID, notificationID
 	query := `UPDATE notifications SET read_at=?, updated_at=? WHERE id=? AND recipient_id=?`
 	args := []any{readAt, updatedAt, notificationID, actorID}
 	query, args = appendNotificationVisibility(query, args, actorID, projectIDs, "notifications.project_id")
-	result, err := s.DB.ExecContext(ctx, query, args...)
+	result, err := s.sql().ExecContext(ctx, query, args...)
 	if err != nil {
 		return Notification{}, err
 	}
@@ -132,7 +132,7 @@ func (s *Store) setNotificationRead(ctx context.Context, actorID, notificationID
 	query = notificationSelect() + ` WHERE id=? AND recipient_id=?`
 	args = []any{notificationID, actorID}
 	query, args = appendNotificationVisibility(query, args, actorID, projectIDs, "notifications.project_id")
-	row := s.DB.QueryRowContext(ctx, query, args...)
+	row := s.sql().QueryRowContext(ctx, query, args...)
 	return notificationFromRow(row)
 }
 
@@ -158,7 +158,7 @@ func (s *Store) MarkNotificationsReadScoped(ctx context.Context, actorID string,
 	args = append(args, readAt, readAt, actorID)
 	query := `UPDATE notifications SET read_at=COALESCE(read_at, ?), updated_at=? WHERE id IN (` + strings.Join(placeholders, ",") + `) AND recipient_id=?`
 	query, args = appendNotificationVisibility(query, args, actorID, projectIDs, "notifications.project_id")
-	result, err := s.DB.ExecContext(ctx, query, args...)
+	result, err := s.sql().ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -175,7 +175,7 @@ func (s *Store) MarkAllNotificationsReadScoped(ctx context.Context, actorID stri
 	query := `UPDATE notifications SET read_at=COALESCE(read_at, ?), updated_at=? WHERE recipient_id=? AND read_at IS NULL`
 	args := []any{readAt, readAt, actorID}
 	query, args = appendNotificationVisibility(query, args, actorID, projectIDs, "notifications.project_id")
-	result, err := s.DB.ExecContext(ctx, query, args...)
+	result, err := s.sql().ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -192,6 +192,6 @@ func (s *Store) UnreadNotificationCountScoped(ctx context.Context, actorID strin
 	args := []any{actorID}
 	query, args = appendNotificationVisibility(query, args, actorID, projectIDs, "notifications.project_id")
 	var count int
-	err := s.DB.QueryRowContext(ctx, query, args...).Scan(&count)
+	err := s.sql().QueryRowContext(ctx, query, args...).Scan(&count)
 	return count, err
 }

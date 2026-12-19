@@ -54,6 +54,11 @@ source <(awk '/^restore_previous\(\)/,/^}/' "$INSTALL")
 	previous_sha=0000000000000000000000000000000000000000
 	recovery_calls="$fixture/first-upgrade-recovery.calls"
 	: > "$recovery_calls"
+	RELEASE_DIR="$fixture/first-upgrade-release"
+	mkdir -p "$RELEASE_DIR"
+	printf '#!/bin/sh\n[ "$1" = --check-writer ] && [ "$2" = %s ]\n' "$previous_sha" > "$RELEASE_DIR/roadmap-rollback.sh"
+	chmod 0755 "$RELEASE_DIR/roadmap-rollback.sh"
+	rm() { return 0; }
 	stop_unit() { return 0; }
 	install_release_env() { return 0; }
 	atomic_switch() { return 0; }

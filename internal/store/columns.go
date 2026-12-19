@@ -24,7 +24,7 @@ func (s *Store) listColumns(ctx context.Context, projectID string, includeArchiv
 		query += ` AND archived_at IS NULL`
 	}
 	query += ` ORDER BY archived_at IS NOT NULL, position, id`
-	rows, err := s.DB.QueryContext(ctx, query, projectID)
+	rows, err := s.sql().QueryContext(ctx, query, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +65,7 @@ func (s *Store) ListColumnsPageFiltered(ctx context.Context, projectID string, l
 		query += ` AND archived_at IS NULL`
 	}
 	query += ` ORDER BY archived_at IS NOT NULL, position, id LIMIT ? OFFSET ?`
-	rows, err := s.DB.QueryContext(ctx, query, projectID, limit+1, offset)
+	rows, err := s.sql().QueryContext(ctx, query, projectID, limit+1, offset)
 	if err != nil {
 		return nil, false, err
 	}
@@ -89,7 +89,7 @@ func (s *Store) ListColumnsPageFiltered(ctx context.Context, projectID string, l
 }
 
 func (s *Store) GetColumn(ctx context.Context, id string) (Column, error) {
-	row := s.DB.QueryRowContext(ctx, columnSelect+` WHERE id = ?`, id)
+	row := s.sql().QueryRowContext(ctx, columnSelect+` WHERE id = ?`, id)
 	column, err := columnFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Column{}, notFound("column not found")

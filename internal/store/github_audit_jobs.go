@@ -21,12 +21,12 @@ func scanGithubAuditJob(row interface{ Scan(...any) error }) (GithubAuditJob, er
 	return j, err
 }
 func (s *Store) GetGithubAuditJob(ctx context.Context, id string) (GithubAuditJob, error) {
-	return scanGithubAuditJob(s.DB.QueryRowContext(ctx, `SELECT `+githubAuditJobColumns+` FROM github_audit_jobs WHERE audit_id=?`, id))
+	return scanGithubAuditJob(s.sql().QueryRowContext(ctx, `SELECT `+githubAuditJobColumns+` FROM github_audit_jobs WHERE audit_id=?`, id))
 }
 func (s *Store) GetGithubAuditCapture(ctx context.Context, id string) (GithubAuditCapture, error) {
 	var raw string
 	var c GithubAuditCapture
-	err := s.DB.QueryRowContext(ctx, `SELECT capture_json FROM github_audit_jobs WHERE audit_id=?`, id).Scan(&raw)
+	err := s.sql().QueryRowContext(ctx, `SELECT capture_json FROM github_audit_jobs WHERE audit_id=?`, id).Scan(&raw)
 	if err != nil {
 		return c, err
 	}
@@ -36,7 +36,7 @@ func (s *Store) GetGithubAuditCapture(ctx context.Context, id string) (GithubAud
 func (s *Store) GetGithubAuditEvidence(ctx context.Context, id string) (GithubAuditEvidence, error) {
 	var raw sql.NullString
 	var e GithubAuditEvidence
-	err := s.DB.QueryRowContext(ctx, `SELECT evidence_json FROM github_audit_jobs WHERE audit_id=? UNION ALL SELECT evidence_json FROM github_audit_retained_evidence WHERE audit_id=? LIMIT 1`, id, id).Scan(&raw)
+	err := s.sql().QueryRowContext(ctx, `SELECT evidence_json FROM github_audit_jobs WHERE audit_id=? UNION ALL SELECT evidence_json FROM github_audit_retained_evidence WHERE audit_id=? LIMIT 1`, id, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, notFound("server audit job not found")
 	}
@@ -235,6 +235,6 @@ func (s *Store) RequireExternalAudit(ctx context.Context, tx *sql.Tx, id string)
 // audits, including imported retained manifests without executable jobs.
 func (s *Store) GithubAuditProtected(ctx context.Context, id string) (bool, error) {
 	var count int
-	err := s.DB.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM github_audit_jobs WHERE audit_id=?)+(SELECT COUNT(*) FROM github_audit_retained_evidence WHERE audit_id=?)`, id, id).Scan(&count)
+	err := s.sql().QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM github_audit_jobs WHERE audit_id=?)+(SELECT COUNT(*) FROM github_audit_retained_evidence WHERE audit_id=?)`, id, id).Scan(&count)
 	return count > 0, err
 }

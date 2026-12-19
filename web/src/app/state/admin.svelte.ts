@@ -12,6 +12,8 @@ class AdminState {
   adminProjectDescription = $state.raw('');
   adminProjectColor = $state.raw('#6d5efc');
   adminChecklistPolicy = $state.raw<'warn' | 'require'>('warn');
+  activeLimit = $state<number | undefined>(undefined);
+  capacityReason = $state('');
   adminColumns = $state.raw<Column[]>([]);
   adminLoading = $state.raw(false);
   adminSaving = $state.raw(false);
@@ -26,6 +28,10 @@ class AdminState {
 
   // Derived values
   adminProject: Project | undefined = $derived(admin.adminProjects.find((project) => project.id === admin.adminProjectId));
+  limitChanged = $derived(Boolean(this.adminProject?.capacity_configurable && this.activeLimit !== this.adminProject.active_task_limit));
+  limitInvalid = $derived(this.limitChanged && (
+    !Number.isSafeInteger(this.activeLimit) || (this.activeLimit ?? 0) < 1 || !this.capacityReason.trim()
+  ));
   adminLiveColumns: Column[] = $derived(admin.adminColumns.filter((column) => !column.archived_at).sort((a, b) => a.position - b.position));
   adminLiveColumnIndexes = $derived(new Map(admin.adminLiveColumns.map((column, index) => [column.id, index])));
 }

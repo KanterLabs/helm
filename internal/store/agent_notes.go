@@ -62,7 +62,7 @@ func (s *Store) ListAgentNotes(ctx context.Context, taskID string, includeResolv
 	if includeResolved {
 		where = ""
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,task_id,actor_id,category,body,evidence_json,version,created_at,updated_at,resolved_at FROM agent_notes WHERE task_id=?`+where+` ORDER BY created_at DESC,id DESC LIMIT 200`, taskID)
+	rows, err := s.sql().QueryContext(ctx, `SELECT id,task_id,actor_id,category,body,evidence_json,version,created_at,updated_at,resolved_at FROM agent_notes WHERE task_id=?`+where+` ORDER BY created_at DESC,id DESC LIMIT 200`, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func (s *Store) ListAgentNotes(ctx context.Context, taskID string, includeResolv
 }
 
 func (s *Store) GetAgentNote(ctx context.Context, noteID string) (AgentNote, error) {
-	note, err := scanAgentNote(s.DB.QueryRowContext(ctx, `SELECT id,task_id,actor_id,category,body,evidence_json,version,created_at,updated_at,resolved_at FROM agent_notes WHERE id=?`, noteID))
+	note, err := scanAgentNote(s.sql().QueryRowContext(ctx, `SELECT id,task_id,actor_id,category,body,evidence_json,version,created_at,updated_at,resolved_at FROM agent_notes WHERE id=?`, noteID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return AgentNote{}, notFound("agent note not found")
 	}

@@ -48,7 +48,7 @@ def register(subparsers):
     notifications_preferences = notification_actions.add_parser(
         "preferences", help="Read or update notification preferences"
     )
-    for field in ("assignments", "mentions", "blockers", "state_changes"):
+    for field in ("assignments", "mentions", "blockers", "state_changes", "work_requests"):
         option = "--" + field.replace("_", "-")
         option_names = (option, "--" + field) if "_" in field else (option,)
         notifications_preferences.add_argument(
@@ -115,7 +115,7 @@ def register(subparsers):
 
     renew = subparsers.add_parser("renew", help="Renew the current owner's active task lease")
     renew.add_argument("--task", required=True)
-    renew.add_argument("--lease-seconds", type=int, choices=range(30, 604801), default=1800)
+    renew.add_argument("--lease-seconds", type=_lease_seconds, default=1800)
     renew.add_argument("--operation-id", help="UUIDv4 for deterministic replay (generated when omitted)")
     renew.set_defaults(handler=cmd_renew)
 
@@ -127,4 +127,3 @@ def register(subparsers):
     release.add_argument("--task", required=True)
     release.add_argument("--operation-id", help="UUIDv4 for deterministic replay (generated when omitted)")
     release.set_defaults(handler=cmd_release)
-

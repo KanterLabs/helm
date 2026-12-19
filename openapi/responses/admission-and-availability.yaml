@@ -63,8 +63,24 @@ components:
                   code: beta_switch_failed
                   message: beta switch broker rejected the request
                   details: {}
+    InsufficientStorage:
+      description: Storage is full. Preserve input and wait for an operator to restore capacity before retrying.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/XRequestID"
+        X-Roadmap-Revision:
+          $ref: "#/components/headers/XRoadmapRevision"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: storage_full
+              message: Database or disk capacity reached
+              details: {}
     ServiceUnavailable:
-      description: Readiness failed or a bounded authentication/body admission pool is temporarily full.
+      description: Readiness failed, the database writer is busy (storage_busy), or request admission is saturated.
       headers:
         X-Request-ID:
           $ref: "#/components/headers/XRequestID"
@@ -74,7 +90,7 @@ components:
           schema:
             type: integer
             minimum: 1
-          description: Present for temporary admission saturation.
+          description: Present for temporary admission saturation and storage_busy.
       content:
         application/json:
           schema:

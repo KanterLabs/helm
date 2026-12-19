@@ -14,7 +14,7 @@ type AttachmentRetentionRecord struct {
 }
 
 func (s *Store) AttachmentRetentionRecords(ctx context.Context) ([]AttachmentRetentionRecord, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,sha256,status,created_at,size_bytes,ready,deleted_at FROM task_attachments`)
+	rows, err := s.sql().QueryContext(ctx, `SELECT id,sha256,status,created_at,size_bytes,ready,deleted_at FROM task_attachments`)
 	if err != nil {
 		return nil, err
 	}
@@ -30,7 +30,7 @@ func (s *Store) AttachmentRetentionRecords(ctx context.Context) ([]AttachmentRet
 	return out, rows.Err()
 }
 func (s *Store) SetAttachmentReadiness(ctx context.Context, id string, ready bool) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE task_attachments SET ready=? WHERE id=?`, ready, id)
+	_, err := s.sql().ExecContext(ctx, `UPDATE task_attachments SET ready=? WHERE id=?`, ready, id)
 	return err
 }
 

@@ -35,6 +35,9 @@ func (s *Server) writeCollection(w http.ResponseWriter, data any, next string) {
 }
 
 func (s *Server) writeInternal(w http.ResponseWriter, err error) {
+	if s.writeStorageError(w, err) {
+		return
+	}
 	s.logInternalError(w, err)
 	s.writeError(w, http.StatusInternalServerError, "internal_error", "internal server error", nil)
 }

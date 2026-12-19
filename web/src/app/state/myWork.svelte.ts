@@ -8,6 +8,8 @@ import { live } from './live.svelte';
 class MyWorkState {
   panel = $state.raw<'tasks' | 'review' | 'recap'>('tasks');
   reviewProject = $state.raw('');
+  /** Task id or key a bell item or deep link asked the review queue to open. */
+  reviewFocus = $state.raw('');
   myWorkRequest = $state.raw(0);
   myWorkTasks = $state.raw<Task[]>([]);
   myWorkLoading = $state.raw(false);

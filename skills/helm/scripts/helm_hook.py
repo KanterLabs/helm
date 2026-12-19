@@ -2,7 +2,7 @@
 """Codex lifecycle hooks for the Helm agent-work pulse.
 
 Hooks are deliberately conservative: they read/write only the private,
-allowlisted session state and may refresh agent-work liveness. They never
+allowlisted session state and may verify and renew a live admission. They never
 invent progress, comments, completion, or block actions on behalf of an agent.
 Screenshot evidence is an explicit CLI action; hooks never capture or upload
 images. This script updates with the complete skill from GitHub main; its
@@ -21,6 +21,7 @@ from urllib.parse import quote
 
 import helm_session
 import helm
+import helm_lease
 
 
 FOCUS_REMINDER = (
@@ -87,10 +88,10 @@ def _context(state: helm_session.SessionState, *, compact: bool = False) -> str:
     return f"{prefix} Helm task {task}{project}: agent state {state.agent_state}{checkpoint}; operation {state.operation_id}{reminder}."
 
 
-def _agent_notes_context(state: helm_session.SessionState) -> str:
+def _agent_notes_context(state: helm_session.SessionState, config: helm.Config | None = None) -> str:
     """Fetch fresh bounded task memory without persisting note bodies locally."""
 
-    client = helm.Client(helm.load_config())
+    client = helm.Client(config or helm.load_config(), timeout=2, retries=0)
     payload, _ = client.call("GET", f"/tasks/{quote(state.task_id, safe='')}/agent-notes")
     notes = payload.get("data", []) if isinstance(payload, dict) else []
     if not isinstance(notes, list):
@@ -143,15 +144,12 @@ def _warning(exc: BaseException) -> None:
     print(helm_session.warning(exc), file=sys.stderr)
 
 
-def _heartbeat(store: helm_session.StateStore, *, now: datetime | None = None) -> helm_session.HeartbeatResult:
+def _heartbeat(store: helm_session.StateStore, *, now: datetime | None = None, config: helm.Config | None = None) -> helm_session.HeartbeatResult:
     """Run a due liveness heartbeat with the client built only after state is ready."""
 
     def send(task_id: str, operation_id: str) -> Any:
-        # Build the authenticated client only after the locked state store has
-        # confirmed that a heartbeat is due. Not-due hooks therefore do not
-        # touch credentials or emit avoidable configuration warnings.
-        config = helm.load_config()
-        client = helm.Client(config, agent_session_id=helm._agent_session_id(fallback=store.key))
+        client = helm.Client(config or helm.load_config(), agent_session_id=helm._agent_session_id(fallback=store.key),
+                             timeout=2, retries=0)
         # Heartbeat is intentionally no-If-Match and no-idempotency. The
         # endpoint only touches an agent-work liveness timestamp and is safe to
         # replay.
@@ -181,12 +179,20 @@ def _task_is_terminal_and_unclaimed(task: Any) -> bool:
     return not isinstance(claim, Mapping) or claim.get("status") != "active"
 
 
-def _reconcile_terminal_state(store: helm_session.StateStore, state: helm_session.SessionState) -> bool:
+def _reconcile_terminal_state(store: helm_session.StateStore, state: helm_session.SessionState, config: helm.Config | None = None) -> bool:
     """Clear stale local state when the server already finalized its task."""
 
-    client = helm.Client(helm.load_config())
+    session = helm._agent_session_id(fallback=store.key)
+    client = helm.Client(config or helm.load_config(), agent_session_id=session, timeout=2, retries=0)
+    record = helm._admission_record(config, session, state.task_id) if config else {}
+    if record:
+        try:
+            helm_lease.current(client, state, record)
+        except helm_lease.AuthorityLost:
+            return store.clear_matching(task_id=state.task_id)
+        return False
     payload, _ = client.call("GET", "/tasks/" + quote(state.task_id, safe=""))
-    if not _task_is_terminal_and_unclaimed(payload):
+    if not _task_is_terminal_and_unclaimed(payload) and (not config or helm._active_claim(payload)):
         return False
     return store.clear_matching(task_id=state.task_id, operation_id=None)
 
@@ -196,6 +202,7 @@ def handle_event(
     *,
     event_name: str | None = None,
     now: datetime | None = None,
+    config: helm.Config | None = None,
     store_factory: Callable[[Mapping[str, Any]], helm_session.StateStore | None] | None = None,
     heartbeat_fn: Callable[[helm_session.StateStore], helm_session.HeartbeatResult] | None = None,
     notes_fn: Callable[[helm_session.SessionState], str] | None = None,
@@ -232,8 +239,14 @@ def handle_event(
             if state is None:
                 return fallback
             context = FOCUS_REMINDER + "\n" + _context(state, compact=_is_compact(event))
+            if config and state.agent_state in {"working", "verifying"}:
+                try:
+                    if _reconcile_terminal_state(store, state, config):
+                        return _startup_output(FOCUS_REMINDER + "\nPrevious Helm admission ended. Check the task before fresh admission.")
+                except (helm.HelmError, OSError):
+                    return _startup_output(context + "\nHelm authority is unverified. Confirm live admission before continuing.")
             try:
-                context += "\n" + ((notes_fn or _agent_notes_context)(state))
+                context += "\n" + (notes_fn(state) if notes_fn else _agent_notes_context(state, config))
             except Exception as exc:
                 _warning(exc)
                 context += "\nAgent notes could not be refreshed; check the task before continuing."
@@ -268,12 +281,26 @@ def handle_event(
                     now=now,
                 )
             else:
-                _heartbeat(store, now=now)
+                if name == "PostToolUse" and config:
+                    session = helm._agent_session_id(fallback=store.key)
+                    client = helm.Client(config, agent_session_id=session, timeout=2, retries=0)
+                    try:
+                        if not helm_lease.check_activity(client, state, event, interval=_interval_seconds()):
+                            return _safe_empty()
+                    except helm_lease.AuthorityLost:
+                        store.clear_matching(task_id=state.task_id)
+                        return {"hookSpecificOutput": {"hookEventName": name,
+                                "additionalContext": "Helm authority ended. Stop work and verify fresh admission."}}
+                    except helm.HelmError:
+                        print("helm: could not verify the lease. Check the deadline before continuing", file=sys.stderr)
+                        return _safe_empty()
+                _heartbeat(store, now=now, config=config)
             return _safe_empty()
 
         state = store.load()
         if state is not None and state.agent_state in {"working", "verifying"}:
-            if (reconcile_fn or _reconcile_terminal_state)(store, state):
+            reconciled = reconcile_fn(store, state) if reconcile_fn else _reconcile_terminal_state(store, state, config)
+            if reconciled:
                 return _safe_empty()
         should_block, state = store.stop_decision()
         if should_block and state is not None:
@@ -299,11 +326,58 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _profile_warning(identifier: str | None, *, broken: bool) -> None:
+    """Deduplicate startup warnings across compaction and hook restarts."""
+    if identifier:
+        try:
+            directory = helm_session.default_state_dir() / "profile-warnings"
+            marker = directory / (helm_session.session_key(identifier) + ".lock")
+            if not broken and not marker.exists():
+                return
+            helm_session._check_directory(directory, create=True)
+            with helm_session._locked(marker) as descriptor:
+                if not broken:
+                    os.ftruncate(descriptor, 0)
+                elif os.fstat(descriptor).st_size:
+                    return
+                else:
+                    os.write(descriptor, b"1")
+        except (helm_session.SessionStateError, OSError):
+            pass
+    if broken:
+        print("helm: invalid credential profile. Run helm.py config-check offline. Hooks are paused", file=sys.stderr)
+
+
+def _configured_event(event: Mapping[str, Any], explicit: str | None) -> dict[str, Any]:
+    """Unconfigured hooks do nothing. Report a broken profile once at startup."""
+    if _truthy(os.environ.get("HELM_HOOKS_DISABLED")) or not helm.profile_configured():
+        return {}
+    name = _event_name(event, explicit)
+    identifier = helm_session.hook_identifier(event)
+    try:
+        config = helm.load_config()
+    except helm.HelmError:
+        if name == "SessionStart":
+            _profile_warning(identifier, broken=True)
+        return {}
+    if name == "SessionStart":
+        _profile_warning(identifier, broken=False)
+    if not identifier:
+        return _startup_output() if name == "SessionStart" else {}
+    runtime = helm_session.session_identifier()
+    if runtime and identifier != runtime:
+        return {}
+    session_id = helm._agent_session_id(fallback=helm_session.session_key(identifier))
+    with helm._session_operation(config, session_id):
+        store = helm._profile_store(config, identifier)
+        return handle_event(event, event_name=name, store_factory=lambda _event: store, config=config)
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         args = build_parser().parse_args(argv)
         value = parse_event(sys.stdin.buffer.read())
-        result = handle_event(value, event_name=args.event)
+        result = _configured_event(value, args.event)
     except Exception as exc:
         _warning(exc)
         result = _safe_empty()

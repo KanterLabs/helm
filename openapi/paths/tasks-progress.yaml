@@ -14,6 +14,9 @@ paths:
         the same transaction. Reusing an Idempotency-Key with the same
         authenticated principal, path, and request body replays the original
         response without publishing a second snapshot, comment, or event.
+        When agent_workflow_v2 is enabled, Waiting opens one question and
+        subsequent Waiting reports update it. Resuming work withdraws it.
+        Legacy handoff progress retains the claim until explicit release.
         Optional attachment_ids publish up to four staged task images in the
         same transaction. Images belong to canonical progress history, not
         the replaceable live snapshot.

@@ -64,7 +64,7 @@ func (s *Store) ListSearchProjects(ctx context.Context, projectIDs []string, que
 		args = append(args, value, value, value)
 	}
 	query += ` ORDER BY favorite DESC, lower(name), id LIMIT 200`
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +194,7 @@ func (s *Store) listSearchTasks(ctx context.Context, filter SearchFilter, allowE
 	}
 	query += ` ORDER BY ` + orderBy + `, t.updated_at DESC, t.id DESC LIMIT ? OFFSET ?`
 	args = append(args, filter.Limit+1, filter.Cursor)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -395,7 +395,7 @@ func (s *Store) CreateSavedView(ctx context.Context, actorID string, input Saved
 }
 
 func (s *Store) GetSavedView(ctx context.Context, id string) (SavedView, error) {
-	row := s.DB.QueryRowContext(ctx, `SELECT id, actor_id, name, description, filters, sort, shared, created_at, updated_at FROM saved_views WHERE id=?`, id)
+	row := s.sql().QueryRowContext(ctx, `SELECT id, actor_id, name, description, filters, sort, shared, created_at, updated_at FROM saved_views WHERE id=?`, id)
 	view, err := savedViewFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SavedView{}, notFound("view not found")
@@ -416,7 +416,7 @@ func (s *Store) ListSavedViews(ctx context.Context, actorID string, limit, offse
 	if offset < 0 {
 		offset = 0
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, actor_id, name, description, filters, sort, shared, created_at, updated_at FROM saved_views WHERE actor_id=? OR shared=1 ORDER BY CASE WHEN actor_id=? THEN 0 ELSE 1 END, lower(name), id LIMIT ? OFFSET ?`, actorID, actorID, limit+1, offset)
+	rows, err := s.sql().QueryContext(ctx, `SELECT id, actor_id, name, description, filters, sort, shared, created_at, updated_at FROM saved_views WHERE actor_id=? OR shared=1 ORDER BY CASE WHEN actor_id=? THEN 0 ELSE 1 END, lower(name), id LIMIT ? OFFSET ?`, actorID, actorID, limit+1, offset)
 	if err != nil {
 		return nil, false, err
 	}

@@ -114,6 +114,8 @@ x-helm-fragments:
   - openapi/parameters/pagination-and-search.yaml
   - openapi/parameters/resource-paths.yaml
   - openapi/paths/admin-beta-builds.yaml
+  - openapi/paths/admin-external-alerts.yaml
+  - openapi/paths/external-alerts.yaml
   - openapi/paths/admin-beta-switch.yaml
   - openapi/paths/admin-beta-switches.yaml
   - openapi/paths/admin-metrics.yaml
@@ -209,6 +211,7 @@ x-helm-fragments:
   - openapi/paths/tasks-move.yaml
   - openapi/paths/tasks-parent.yaml
   - openapi/paths/tasks-progress.yaml
+  - openapi/paths/tasks-workflow.yaml
   - openapi/paths/tasks-release.yaml
   - openapi/paths/tasks-renew.yaml
   - openapi/paths/tasks-reopen.yaml
@@ -236,6 +239,7 @@ x-helm-fragments:
   - openapi/schemas/administration.yaml
   - openapi/schemas/agent-admission.yaml
   - openapi/schemas/agent-work.yaml
+  - openapi/schemas/work-review.yaml
   - openapi/schemas/agents.yaml
   - openapi/schemas/membership.yaml
   - openapi/schemas/alert-intake.yaml
@@ -253,6 +257,7 @@ x-helm-fragments:
   - openapi/schemas/email-intake.yaml
   - openapi/schemas/errors.yaml
   - openapi/schemas/events.yaml
+  - openapi/schemas/external-alerts.yaml
   - openapi/schemas/github-audit-evidence.yaml
   - openapi/schemas/health.yaml
   - openapi/schemas/intelligence.yaml

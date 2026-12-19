@@ -3,9 +3,19 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
+	"strings"
 )
 
-const ProjectActiveTaskLimit = 5
+// Both changes require deployment opt-in. A saved limit remains authoritative
+// when edits are disabled, so an operator can freeze settings safely.
+func AgentPriorityEnabled(ctx context.Context) bool {
+	return AgentWorkflowEnabled(ctx) && strings.EqualFold(strings.TrimSpace(os.Getenv("HELM_AGENT_PRIORITY_V2")), "true")
+}
+
+func ConfigurableCapacityEnabled(ctx context.Context) bool {
+	return AgentWorkflowEnabled(ctx) && strings.EqualFold(strings.TrimSpace(os.Getenv("HELM_CONFIGURABLE_CAPACITY")), "true")
+}
 
 const activeCardPredicate = "t.deleted_at IS NULL AND c.archived_at IS NULL AND c.semantic_state = 'active'"
 
@@ -15,12 +25,13 @@ var (
 	ErrAgentAdmissionRequired = errors.New("agent_admission_required")
 )
 
-func projectActiveTaskCountTx(ctx context.Context, tx dependencySQL, projectID string) (int, error) {
-	var count int
-	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM columns c
+const projectActiveCountSQL = `(SELECT COUNT(*) FROM columns c
 		JOIN tasks t ON t.project_id=c.project_id AND t.column_id=c.id
-		WHERE c.project_id=? AND `+activeCardPredicate, projectID).Scan(&count)
-	return count, err
+		WHERE c.project_id=projects.id AND ` + activeCardPredicate + `)`
+
+func projectCapacityTx(ctx context.Context, tx dependencySQL, projectID string) (count, limit int, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT `+projectActiveCountSQL+`, active_task_limit FROM projects WHERE id=?`, projectID).Scan(&count, &limit)
+	return count, limit, err
 }
 
 // checkProjectActiveCapacityTx checks a positive delta before inserting or
@@ -29,11 +40,11 @@ func checkProjectActiveCapacityTx(ctx context.Context, tx dependencySQL, project
 	if added <= 0 {
 		return nil
 	}
-	count, err := projectActiveTaskCountTx(ctx, tx, projectID)
+	count, limit, err := projectCapacityTx(ctx, tx, projectID)
 	if err != nil {
 		return err
 	}
-	return checkProjectActiveTaskDelta(projectID, count, added)
+	return checkProjectActiveTaskDelta(projectID, count, limit, added)
 }
 
 // checkAddedActiveCardsTx runs after a guarded write when that write obtained
@@ -42,21 +53,21 @@ func checkAddedActiveCardsTx(ctx context.Context, tx dependencySQL, projectID st
 	if added <= 0 {
 		return nil
 	}
-	count, err := projectActiveTaskCountTx(ctx, tx, projectID)
+	count, limit, err := projectCapacityTx(ctx, tx, projectID)
 	if err != nil {
 		return err
 	}
-	return checkProjectActiveTaskDelta(projectID, count-added, added)
+	return checkProjectActiveTaskDelta(projectID, count-added, limit, added)
 }
 
-func checkProjectActiveTaskDelta(projectID string, count, added int) error {
-	if count+added <= ProjectActiveTaskLimit {
+func checkProjectActiveTaskDelta(projectID string, count, limit, added int) error {
+	if count+added <= limit {
 		return nil
 	}
 	return &Error{
 		Kind:    errors.Join(ErrProjectCapacityReached, ErrConflict),
 		Message: "project has reached its active task limit",
-		Details: map[string]any{"project_id": projectID, "active_count": count, "limit": ProjectActiveTaskLimit},
+		Details: map[string]any{"project_id": projectID, "active_count": count, "limit": limit, "free_slots": max(0, limit-count), "exits_needed": count + added - limit},
 	}
 }
 

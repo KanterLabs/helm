@@ -26,7 +26,7 @@ components:
       in: header
       required: true
       description: |
-        Required client-generated key for safely retrying this dependency
+        Required client-generated key for safely retrying this
         mutation. The value must contain at least one non-whitespace character
         and be at most 255 characters. Reusing it with the same authenticated
         principal, method, path, and payload replays the original response;

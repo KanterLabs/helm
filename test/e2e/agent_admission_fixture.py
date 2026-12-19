@@ -57,7 +57,7 @@ class Fixture:
         self.url = None
 
     @contextmanager
-    def server(self, binary):
+    def server(self, binary, *, workflow=False, priority=False, capacity=False):
         assert self.url is None, 'only one server may own a fixture database'
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
@@ -67,6 +67,12 @@ class Fixture:
                if not key.startswith(('HELM_', 'ROADMAP_', 'TC_ROADMAP_', 'CODEX_'))}
         env.update(HELM_ADDR=address, HELM_DB=str(self.db_path), HELM_AUTH_MODE='disabled',
                    HELM_PUBLIC_ORIGIN=self.url, GOMAXPROCS='2')
+        if workflow:
+            env['HELM_AGENT_WORKFLOW_V2'] = 'true'
+        if priority:
+            env['HELM_AGENT_PRIORITY_V2'] = 'true'
+        if capacity:
+            env['HELM_CONFIGURABLE_CAPACITY'] = 'true'
         server = subprocess.Popen([str(binary)], cwd=self.root, env=env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -170,6 +176,12 @@ class Fixture:
                     continue
                 rows = db.execute(f'SELECT * FROM {table} WHERE {where} ORDER BY rowid', (project['id'],))
                 result[table] = [dict(row) for row in rows]
+            # Compare retained data across migration 047 with explicit additive
+            # defaults. Any unexpected value on upgrade remains detectable.
+            for project_row in result['projects']:
+                project_row.setdefault('active_task_limit', 5)
+            for task_row in result['tasks']:
+                task_row.setdefault('agent_capture_pending', 0)
             return result
 
     def expire(self, task):

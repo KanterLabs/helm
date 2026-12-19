@@ -121,8 +121,8 @@ func (s *Server) addTaskDependency(w http.ResponseWriter, r *http.Request, ident
 		s.writeError(w, http.StatusNotFound, "not_found", "task not found", nil)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, err := s.Store.AddTaskDependencyWithClaimOverride(r.Context(), task.ID, prerequisiteTask.ID, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, err := st.AddTaskDependencyWithClaimOverride(r.Context(), task.ID, prerequisiteTask.ID, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
 		if err != nil {
 			return 0, nil, "", err
 		}
@@ -171,8 +171,8 @@ func (s *Server) removeTaskDependency(w http.ResponseWriter, r *http.Request, id
 		s.writeError(w, http.StatusNotFound, "not_found", "task not found", nil)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, err := s.Store.RemoveTaskDependencyWithClaimOverride(r.Context(), task.ID, prerequisiteTask.ID, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, err := st.RemoveTaskDependencyWithClaimOverride(r.Context(), task.ID, prerequisiteTask.ID, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
 		if err != nil {
 			return 0, nil, "", err
 		}

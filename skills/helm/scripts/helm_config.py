@@ -12,7 +12,7 @@ import stat
 import sys
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -22,7 +22,6 @@ import helm_session
 
 
 
-DEFAULT_BASE_URL = "https://tc.shanekanterman.dev"
 DEFAULT_CONFIG = Path("~/.config/helm/credentials.json").expanduser()
 LEGACY_CONFIG = Path("~/.config/tc-roadmap/credentials.json").expanduser()
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
@@ -66,6 +65,7 @@ class HelmError(RuntimeError):
         status_code: int | None = None,
         error_code: str = "",
         retry_after: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
@@ -77,6 +77,7 @@ class HelmError(RuntimeError):
         self.api_code = error_code
         self.code = status_code
         self.retry_after = retry_after
+        self.details = details or {}
 
     def as_dict(self) -> dict[str, Any]:
         """Return a bounded, machine-readable error without credential data."""
@@ -89,6 +90,8 @@ class HelmError(RuntimeError):
             payload["status"] = self.status_code
         if self.retry_after:
             payload["retry_after"] = self.retry_after[:120]
+        if self.details:
+            payload["details"] = self.details
         return payload
 
 
@@ -100,9 +103,9 @@ RoadmapError = HelmError
 @dataclass(frozen=True)
 class Config:
     base_url: str
-    token: str
-    cf_access_client_id: str = ""
-    cf_access_client_secret: str = ""
+    token: str = field(repr=False)
+    cf_access_client_id: str = field(default="", repr=False)
+    cf_access_client_secret: str = field(default="", repr=False)
     url_source: str = "provided"
     config_source: str = "provided"
 
@@ -120,21 +123,52 @@ def _credential_path() -> Path:
     return LEGACY_CONFIG
 
 
+def _unique_config_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise HelmError("Remove duplicate fields from the selected Helm credential file")
+    return values
+
+
 def _read_config_file(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        return {}
-    info = path.stat()
-    if info.st_uid != os.getuid():
-        raise HelmError(f"credential file is not owned by the current user: {path}")
-    if stat.S_IMODE(info.st_mode) & 0o077:
-        raise HelmError(f"credential file permissions are too broad: {path}; use mode 0600")
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise HelmError(f"cannot read credential file {path}: {type(exc).__name__}") from exc
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        with os.fdopen(descriptor, encoding="utf-8") as stream:
+            info = os.fstat(stream.fileno())
+            if info.st_uid != os.getuid():
+                raise HelmError("credential file is not owned by the current user")
+            if stat.S_IMODE(info.st_mode) & 0o077:
+                raise HelmError("credential file permissions are too broad. Use mode 0600")
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+                raise HelmError("credential file must be a regular file of at most 64 KiB")
+            value = json.load(stream, object_pairs_hook=_unique_config_fields)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, RecursionError) as exc:
+        raise HelmError("cannot read the selected Helm credential file. Check permissions and JSON") from exc
     if not isinstance(value, dict):
-        raise HelmError(f"credential file must contain a JSON object: {path}")
+        raise HelmError("credential file must contain a JSON object")
     return value
+
+
+def _origin(value: str) -> str:
+    """Accept only one absolute HTTP origin. Never echo unvalidated input."""
+    if not value.isascii() or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise HelmError("HELM_URL must contain an ASCII origin without whitespace or control characters")
+    try:
+        parsed = parse.urlsplit(value)
+        hostname, port = parsed.hostname, parsed.port
+    except ValueError:
+        raise HelmError("HELM_URL must contain a valid HTTP(S) origin") from None
+    if (parsed.scheme not in {"http", "https"} or not hostname or parsed.username is not None
+            or parsed.password is not None or port == 0 or parsed.netloc.endswith(":")
+            or not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]+)?|\[[0-9a-fA-F:.]+\](?::[0-9]+)?", parsed.netloc)):
+        raise HelmError("HELM_URL must contain a valid HTTP(S) origin without credentials")
+    if parsed.path not in {"", "/"} or "?" in value or "#" in value:
+        raise HelmError("HELM_URL must not contain a path, query, or fragment")
+    if parsed.scheme != "https" and hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise HelmError("Helm URL must use HTTPS except on loopback")
+    return parsed.scheme + "://" + parsed.netloc.lower()
 
 
 def _env_alias(environ: dict[str, str] | None, names: tuple[str, ...], label: str) -> str:
@@ -148,7 +182,7 @@ def _env_alias(environ: dict[str, str] | None, names: tuple[str, ...], label: st
             # URL aliases commonly differ only by a trailing slash. Treat
             # those as the same origin before checking for a conflict.
             if name.endswith("URL"):
-                raw = raw.rstrip("/")
+                raw = _origin(raw)
             values.append((name, raw))
     distinct = {value for _name, value in values}
     if len(distinct) > 1:
@@ -162,8 +196,10 @@ def _config_value(values: dict[str, Any], names: tuple[str, ...], label: str) ->
     present = []
     for name in names:
         value = values.get(name)
-        if isinstance(value, str) and value.strip():
-            present.append((name, value.strip().rstrip("/") if name.endswith("url") else value.strip()))
+        if value is not None and not isinstance(value, str):
+            raise HelmError(f"Helm credential field {label} must be text")
+        if value and value.strip():
+            present.append((name, _origin(value.strip()) if name.endswith("url") else value.strip()))
     distinct = {value for _name, value in present}
     if len(distinct) > 1:
         raise HelmError(f"conflicting Helm and legacy {label} settings")
@@ -171,7 +207,12 @@ def _config_value(values: dict[str, Any], names: tuple[str, ...], label: str) ->
 
 
 def load_config() -> Config:
-    path = _credential_path()
+    try:
+        path = _credential_path()
+    except HelmError:
+        raise
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise HelmError("cannot resolve the selected Helm credential file") from exc
     values = _read_config_file(path)
     configured_url = _env_alias(None, ("HELM_URL", "TC_ROADMAP_URL"), "URL")
     configured_token = _env_alias(None, ("HELM_TOKEN", "TC_ROADMAP_TOKEN", "ROADMAP_TOKEN"), "token")
@@ -191,40 +232,45 @@ def load_config() -> Config:
         ("helm_cf_access_client_secret", "cf_access_client_secret", "tc_cf_access_client_secret"),
         "Cloudflare client secret",
     )
-    # Environment configuration intentionally has precedence over either
-    # credential file, while aliases at the same layer must agree.
-    base_url = (configured_url or file_url or DEFAULT_BASE_URL).strip().rstrip("/")
-    token = (configured_token or file_token).strip()
-    client_id = (configured_client_id or file_client_id).strip()
-    client_secret = (configured_client_secret or file_client_secret).strip()
-    # urlsplit can raise on malformed IPv6/ports and silently strip controls.
-    # Never include unvalidated URL text in diagnostics or exception messages.
-    if any(character.isspace() or ord(character) < 32 or ord(character) == 127 for character in base_url):
-        raise HelmError("Helm URL must not contain whitespace or control characters")
-    try:
-        parsed = parse.urlsplit(base_url)
-        hostname = parsed.hostname
-        parsed.port  # Validate malformed and out-of-range ports before output.
-    except ValueError:
-        raise HelmError("Helm URL is not a valid HTTP(S) origin") from None
-    if parsed.scheme not in {"http", "https"} or not hostname or parsed.username is not None or parsed.password is not None:
-        raise HelmError("Helm URL must be an HTTP(S) origin without credentials")
-    if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
-        raise HelmError("Helm URL must not contain a path, query, or fragment")
-    if parsed.scheme != "https" and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        raise HelmError("Helm URL must use HTTPS except on loopback")
+    override = next((name for name in ("HELM_CONFIG", "TC_ROADMAP_CONFIG") if os.environ.get(name, "").strip()), "")
+    source = "env:" + override if override else ("canonical-file" if path == DEFAULT_CONFIG else "legacy-file")
+    if not configured_url and not file_url:
+        raise HelmError("Set HELM_URL together with HELM_TOKEN or select a credentials file containing base_url and token",
+                        error_code="origin_required")
+    if bool(configured_client_id) != bool(configured_client_secret) or bool(file_client_id) != bool(file_client_secret):
+        raise HelmError("both Cloudflare Access credential fields must be configured together in one profile")
+    if not configured_url and (configured_token or configured_client_id):
+        # Selecting a file is not consent to bind inherited secrets to its
+        # origin. Only redundant copies of its own values are unambiguous.
+        if (not override or (configured_token and configured_token != file_token)
+                or (configured_client_id and (configured_client_id, configured_client_secret)
+                    != (file_client_id, file_client_secret))):
+            raise HelmError("Unset inherited authentication settings before selecting a file, or pair credentials with HELM_URL")
+    # A destination change selects a complete new environment profile. No
+    # file credentials, including edge authentication, can cross that boundary.
+    if configured_url and configured_url != file_url:
+        if not configured_token:
+            raise HelmError("A new HELM_URL requires its own HELM_TOKEN. Select a complete profile with HELM_CONFIG")
+        file_token = file_client_id = file_client_secret = ""
+        source = "environment"
+    token = configured_token or file_token
+    client_id = configured_client_id or file_client_id
+    client_secret = configured_client_secret or file_client_secret
     if not token:
-        raise HelmError("Helm agent token is not configured")
-    if bool(client_id) != bool(client_secret):
-        raise HelmError("both Cloudflare Access credential fields must be configured together")
+        raise HelmError("Helm agent token is not configured. Set HELM_TOKEN with HELM_URL or add token to the selected profile")
+    if any(not value.isascii() or not value.isprintable() for value in (token, client_id, client_secret)):
+        raise HelmError("Helm credentials must use printable ASCII")
     if configured_url:
         url_source = "env:" + next(name for name in ("HELM_URL", "TC_ROADMAP_URL") if os.environ.get(name, "").strip())
-    elif file_url:
-        url_source = "file:" + next(name for name in ("helm_url", "base_url", "tc_roadmap_url") if isinstance(values.get(name), str) and values[name].strip())
     else:
-        url_source = "default"
-    config_override = next((name for name in ("HELM_CONFIG", "TC_ROADMAP_CONFIG") if os.environ.get(name, "").strip()), "")
-    config_source = ("env:" + config_override) if config_override else ("canonical-file" if path == DEFAULT_CONFIG else "legacy-file")
-    return Config(base_url, token, client_id, client_secret, url_source, config_source)
+        url_source = "file:" + next(name for name in ("helm_url", "base_url", "tc_roadmap_url") if isinstance(values.get(name), str) and values[name].strip())
+    return Config(configured_url or file_url, token, client_id, client_secret, url_source, source)
 
 
+def profile_configured() -> bool:
+    """An unconfigured hook is disabled. Invalid explicit settings still warn."""
+    return any(os.environ.get(name, "").strip() for name in (
+        "HELM_CONFIG", "TC_ROADMAP_CONFIG", "HELM_URL", "TC_ROADMAP_URL", "HELM_TOKEN",
+        "ROADMAP_TOKEN", "TC_ROADMAP_TOKEN", "HELM_CF_ACCESS_CLIENT_ID", "HELM_CF_ACCESS_CLIENT_SECRET",
+        "TC_CF_ACCESS_CLIENT_ID", "TC_CF_ACCESS_CLIENT_SECRET",
+    )) or DEFAULT_CONFIG.exists() or LEGACY_CONFIG.exists()

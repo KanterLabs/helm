@@ -227,24 +227,30 @@ func (s *Server) admitBearerRequest(w http.ResponseWriter, r *http.Request, iden
 
 // admitMutationRate applies the short-lived actor-keyed mutation bucket.
 func (s *Server) admitMutationRate(w http.ResponseWriter, r *http.Request, identity auth.Identity) bool {
-	if !isMutationMethod(r.Method) || !mutationIdentityIsLimited(identity) {
-		return true
-	}
-	limiter := s.getMutationLimiter()
-	if allowed, retryAfter := limiter.allow(identity.Actor.ID); !allowed {
-		s.metricsValue().recordRateLimit("mutation")
-		s.metricsValue().recordAgentMutation("rejected_rate_limit")
-		seconds := int64((retryAfter + time.Second - 1) / time.Second)
-		if seconds < 1 {
-			seconds = 1
-		}
-		w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
-		s.writeError(w, http.StatusTooManyRequests, "rate_limited", "too many agent mutations; retry later", map[string]any{
-			"retry_after_seconds": seconds,
-		})
+	if seconds := s.mutationRetryAfter(r, identity); seconds > 0 {
+		s.writeMutationRateLimit(w, seconds)
 		return false
 	}
 	return true
+}
+
+// Split admission from the HTTP response for writers that can determine
+// replay only under the lock. A rejected write must unwind before responding.
+func (s *Server) mutationRetryAfter(r *http.Request, identity auth.Identity) int64 {
+	if !isMutationMethod(r.Method) || !mutationIdentityIsLimited(identity) {
+		return 0
+	}
+	allowed, retryAfter := s.getMutationLimiter().allow(identity.Actor.ID)
+	if allowed {
+		return 0
+	}
+	s.metricsValue().recordRateLimit("mutation")
+	s.metricsValue().recordAgentMutation("rejected_rate_limit")
+	return max(1, int64((retryAfter+time.Second-1)/time.Second))
+}
+func (s *Server) writeMutationRateLimit(w http.ResponseWriter, seconds int64) {
+	w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
+	s.writeError(w, http.StatusTooManyRequests, "rate_limited", "too many agent mutations; retry later", map[string]any{"retry_after_seconds": seconds})
 }
 
 // admitHeartbeat applies the same actor mutation bucket as ordinary writes.

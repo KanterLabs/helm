@@ -14,6 +14,11 @@
       ],
       "post": {
         "operationId": "fileTicket",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
         "summary": "File a ticket into a project",
         "description": "Moves a ticket into an active project other than the queue. It gets\nthat project's next key and keeps its status (the same column state,\nelse Backlog), notes, evidence, watchers, labels (matched by name,\ncreated when missing) and repeat count; the old key keeps resolving\nto it. Refused with `409` for subtasks, tickets with subtasks or\ndependencies, tickets in a shipped release, and while an agent's\nclaim is active. Requires `tasks:write` on both projects.\n",
         "tags": [

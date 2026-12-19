@@ -47,8 +47,8 @@ func (s *Server) releases(w http.ResponseWriter, r *http.Request, identity auth.
 			writeReleaseInputError(w, decodeErr)
 			return
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			release, createErr := s.Store.CreateRelease(r.Context(), project.ID, input, identity.Actor.ID)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			release, createErr := st.CreateRelease(r.Context(), project.ID, input, identity.Actor.ID)
 			if createErr != nil {
 				return 0, nil, "", createErr
 			}
@@ -145,6 +145,11 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request, identity auth.I
 		return
 	}
 
+	// A successfully deleted focus has no remaining row to resolve. Scope
+	// and the authority-bound receipt still gate this empty acknowledgement.
+	if r.Method == http.MethodDelete && s.idempotencyReplay(w, r, identity) {
+		return
+	}
 	release, err := s.Store.GetRelease(r.Context(), reference)
 	if err != nil {
 		s.writeStoreErrorForIdentity(w, identity, err)
@@ -154,7 +159,7 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request, identity auth.I
 		s.writeError(w, http.StatusForbidden, "forbidden", "token is not scoped to this project", nil)
 		return
 	}
-	if r.Method == http.MethodPatch || r.Method == http.MethodDelete {
+	if r.Method == http.MethodPatch {
 		if s.idempotencyReplay(w, r, identity) {
 			return
 		}
@@ -170,8 +175,8 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request, identity auth.I
 			writeReleaseInputError(w, decodeErr)
 			return
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			updated, updateErr := s.Store.UpdateRelease(r.Context(), release.ID, input, version, identity.Actor.ID)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			updated, updateErr := st.UpdateRelease(r.Context(), release.ID, input, version, identity.Actor.ID)
 			if updateErr != nil {
 				return 0, nil, "", updateErr
 			}
@@ -182,8 +187,8 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request, identity auth.I
 			return http.StatusOK, body, releaseETag(updated.Version), nil
 		})
 	case http.MethodDelete:
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			if deleteErr := s.Store.DeleteRelease(r.Context(), release.ID, version, identity.Actor.ID); deleteErr != nil {
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			if deleteErr := st.DeleteRelease(r.Context(), release.ID, version, identity.Actor.ID); deleteErr != nil {
 				return 0, nil, "", deleteErr
 			}
 			return http.StatusNoContent, nil, "", nil
@@ -219,8 +224,8 @@ func (s *Server) completeRelease(w http.ResponseWriter, r *http.Request, identit
 	if s.idempotencyReplay(w, r, identity) {
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, completeErr := s.Store.CompleteRelease(r.Context(), release.ID, version, identity.Actor.ID)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, completeErr := st.CompleteRelease(r.Context(), release.ID, version, identity.Actor.ID)
 		if completeErr != nil {
 			return 0, nil, "", completeErr
 		}
@@ -265,8 +270,8 @@ func (s *Server) reopenRelease(w http.ResponseWriter, r *http.Request, identity 
 		writeReleaseInputError(w, decodeErr)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, reopenErr := s.Store.ReopenReleaseWithReason(r.Context(), release.ID, reason, version, identity.Actor.ID)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, reopenErr := st.ReopenReleaseWithReason(r.Context(), release.ID, reason, version, identity.Actor.ID)
 		if reopenErr != nil {
 			return 0, nil, "", reopenErr
 		}

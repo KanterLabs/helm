@@ -22,6 +22,10 @@ class RunnerError(RuntimeError):
     """A bounded diagnostic which contains no credential or task text."""
 
 
+class RequestDenied(RunnerError):
+    """The service explicitly rejected the request before admission."""
+
+
 @dataclass(frozen=True)
 class Admission:
     task_id: str
@@ -70,7 +74,8 @@ class Authority:
                     result.put((json.loads(raw), response.headers.get('Date', '')))
             except error.HTTPError as exc:
                 exc.close()
-                result.put(RunnerError(f'Helm returned HTTP {exc.code}'))
+                refusal = RequestDenied if 400 <= exc.code < 500 else RunnerError
+                result.put(refusal(f'Helm returned HTTP {exc.code}'))
             except RunnerError as exc:
                 result.put(exc)
             except (HTTPException, OSError, ValueError):
@@ -92,17 +97,45 @@ class Authority:
         identity, _, _ = self.call('GET', '/auth/me')
         if not isinstance(identity, dict) or identity.get('kind') != 'agent' or identity.get('id') != self.args.actor:
             raise RunnerError('Helm identity did not match the configured worker actor')
-        return self.admission(self.call('POST', self.path, headers={'Idempotency-Key': str(uuid4())}, body={
-            'session_id': self.session,
-            'task_key': self.args.task,
-            'next_action': self.args.next_action,
-            'finish_condition': self.args.finish_condition,
-            'lease_seconds': max(30, self.args.run_seconds + 20),
-        }))
+        try:
+            return self.admission(self.call('POST', self.path, headers={'Idempotency-Key': str(uuid4())}, body={
+                'session_id': self.session,
+                'task_key': self.args.task,
+                'next_action': self.args.next_action,
+                'finish_condition': self.args.finish_condition,
+                'lease_seconds': max(30, self.args.run_seconds + 20),
+            }))
+        except RequestDenied:
+            raise
+        except RunnerError:
+            # A slow or dropped response can hide a committed claim. Never
+            # launch from this recovery read or repeat the admission POST.
+            self._recover_unused_claim()
+            raise
+
+    def _read_session(self):
+        query = parse.urlencode({'session_id': self.session})
+        return self.admission(self.call('GET', self.path + '?' + query))
+
+    def _recover_unused_claim(self):
+        for pause in (0, .25, .75):
+            time.sleep(pause)
+            try:
+                unused = self._read_session()
+            except RequestDenied:
+                # The first request may still be waiting for the writer.
+                continue
+            except RunnerError:
+                break
+            try:
+                self.release(unused)
+            except RunnerError:
+                break
+            return
+        raise RunnerError('Could not reconcile the admission. No worker launched. Check the task before retrying.')
 
     def current(self, previous):
-        query = parse.urlencode({'session_id': self.session})
-        current = self.admission(self.call('GET', self.path + '?' + query))
+        current = self._read_session()
         if (current.task_id, current.project_id, current.fence) != (previous.task_id, previous.project_id, previous.fence):
             raise RunnerError('Helm changed the worker admission binding')
         return current

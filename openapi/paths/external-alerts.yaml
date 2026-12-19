@@ -1,0 +1,130 @@
+paths:
+  /api/v1/external-alerts/subscription:
+    get:
+      operationId: getExternalAlertSubscription
+      summary: Get the signed-in person's external alert consent
+      description: |
+        External alerts are optional and off unless the operator enables them.
+        `available` is false while the channel is disabled or misconfigured;
+        nothing is sent then. Bearer tokens are always rejected.
+      tags: [Notifications]
+      security: &human
+        - cookieAuth: []
+        - cloudflareAccess: []
+      responses:
+        "200": &status
+          description: Channel availability and this person's subscription
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalAlertSubscriptionStatus"
+        "401": &unauthorized
+          $ref: "#/components/responses/Unauthorized"
+        "403": &forbidden
+          $ref: "#/components/responses/Forbidden"
+        "503": &unavailable
+          $ref: "#/components/responses/ServiceUnavailable"
+    put:
+      operationId: saveExternalAlertSubscription
+      summary: Grant consent or pause or resume personal external alerts
+      description: |
+        Send `consent: true` with the current `consent_version` to grant or
+        renew consent. Each grant covers only future requests at the current
+        destination. Changing the destination or terms requires a new grant.
+        Send just `paused: true` to mute alerts, including when the channel is
+        off or the grant is outdated. Personal pauses suppress queued alerts.
+        Send just `paused: false` to resume a current grant on an enabled
+        channel. Pause and resume preserve the grant ID and consent time.
+        On an existing current grant, including `paused` alongside consent
+        is treated as a pause or resume for compatibility with older clients.
+        Returns `400 consent_required`, `409 external_alerts_disabled`,
+        `409 consent_outdated` or `409 conflict` for a missing or stale grant.
+      tags: [Notifications]
+      security: *human
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              oneOf:
+                - required: [consent, consent_version]
+                - required: [paused]
+                  maxProperties: 1
+              additionalProperties: false
+              properties:
+                consent:
+                  type: boolean
+                  const: true
+                consent_version:
+                  type: integer
+                paused:
+                  type: boolean
+      responses:
+        "200": *status
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401": *unauthorized
+        "403": *forbidden
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429": &limited
+          $ref: "#/components/responses/TooManyRequests"
+        "503": *unavailable
+    delete:
+      operationId: deleteExternalAlertSubscription
+      summary: Withdraw consent to external alerts
+      description: |
+        Always available, including while the channel is off. Deliveries not
+        yet handed to a worker are suppressed as `unsubscribed`. A send already
+        in progress cannot be recalled.
+      tags: [Notifications]
+      security: *human
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200": *status
+        "401": *unauthorized
+        "403": *forbidden
+        "429": *limited
+        "503": *unavailable
+  /api/v1/external-alerts/links/{delivery}:
+    get:
+      operationId: resolveExternalAlertLink
+      summary: Exchange an alert link for the card route
+      description: |
+        An alert carries the opaque application link `/alerts/{delivery}`.
+        After the normal session gate this route checks that the caller is the
+        original recipient and still has access to the project. Every refusal
+        is the same 404. Possessing a link grants nothing.
+      tags: [Notifications]
+      security: *human
+      parameters:
+        - name: delivery
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Same-origin route of the card
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [path, request_state]
+                additionalProperties: false
+                properties:
+                  path:
+                    type: string
+                    example: /p/roadmap/tasks/APP-42
+                  request_state:
+                    type: string
+                    enum: [open, resolved, unknown]
+        "401": *unauthorized
+        "403": *forbidden
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503": *unavailable

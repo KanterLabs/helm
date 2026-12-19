@@ -1,6 +1,7 @@
 package store
 
 type Task struct {
+	WorkStatus        *WorkStatus          `json:"work_status,omitempty"`
 	BoardSummary      bool                 `json:"board_summary,omitempty"`
 	AssigneeName      string               `json:"assignee_name,omitempty"`
 	ClaimName         string               `json:"claim_name,omitempty"`

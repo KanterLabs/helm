@@ -6,6 +6,7 @@
   import { drawer } from '../../state/drawer.svelte';
   import { live } from '../../state/live.svelte';
   import { session } from '../../state/session.svelte';
+  import { pendingDecision } from '../../../lib/workStatus';
   import { claimAction, claimConflict, claimCountdown, claimExpiresSoon, claimExpiryExact, claimIsActive, claimOwnerLabel } from '../../taskQueries';
 
   let { task }: { task: Task } = $props();
@@ -17,6 +18,8 @@
   const action = $derived(claimAction(task, live.pulseClock));
   const claimant = $derived(claimOwnerLabel(task));
   const ownsClaim = $derived(active && actorId(task.claimed_by) === session.user?.id);
+  // An open review or question is decided in the panel above, never by a generic pickup.
+  const deciding = $derived(pendingDecision(task) && !ownsClaim);
 </script>
 
 {#if task.claimed_by}
@@ -32,6 +35,7 @@
   </div>
 {/if}
 
+{#if !deciding}
 <div class="drawer-actions">
   <button class="button quiet-button" type="button"
     title={blocked ? dependencyActionExplanation(task, action === 'renew' ? 'renew this claim' : 'claim this task') : conflict ? `Claim held by ${claimant} · task version v${task.version}` : undefined}
@@ -46,3 +50,4 @@
     {task.completed_at ? '✓ Completed' : '✓ Complete'}
   </button>
 </div>
+{/if}

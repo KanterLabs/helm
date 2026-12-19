@@ -72,7 +72,7 @@ func (s *Store) AdminMetricsSince(ctx context.Context, since time.Time) (AdminMe
 	result := AdminMetrics{Daily: []AdminMetricDay{}, Agents: []AdminMetricAgent{}}
 
 	t := &result.Totals
-	if err := s.DB.QueryRowContext(ctx, `SELECT
+	if err := s.sql().QueryRowContext(ctx, `SELECT
 		(SELECT COUNT(1) FROM projects WHERE archived_at IS NULL),
 		(SELECT COUNT(1) FROM tasks WHERE deleted_at IS NULL AND completed_at IS NULL),
 		(SELECT COUNT(1) FROM tasks WHERE deleted_at IS NULL AND completed_at IS NOT NULL),
@@ -87,7 +87,7 @@ func (s *Store) AdminMetricsSince(ctx context.Context, since time.Time) (AdminMe
 	}
 
 	a := &result.Activity
-	if err := s.DB.QueryRowContext(ctx, `SELECT
+	if err := s.sql().QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(e.type='task.created'), 0),
 		COALESCE(SUM(e.type='task.completed'), 0),
 		COALESCE(SUM(e.type='task.created' AND t.kind='bug'), 0),
@@ -105,7 +105,7 @@ func (s *Store) AdminMetricsSince(ctx context.Context, since time.Time) (AdminMe
 	}
 	// Bug resolution is recorded on bug_details rather than as a single event
 	// type, so count it from the lifecycle column.
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(1) FROM bug_details b JOIN tasks t ON t.id=b.task_id
+	if err := s.sql().QueryRowContext(ctx, `SELECT COUNT(1) FROM bug_details b JOIN tasks t ON t.id=b.task_id
 		WHERE t.deleted_at IS NULL AND b.resolved_at IS NOT NULL AND b.resolved_at >= ?`, sinceText,
 	).Scan(&a.BugsResolved); err != nil {
 		return result, err
@@ -119,7 +119,7 @@ func (s *Store) AdminMetricsSince(ctx context.Context, since time.Time) (AdminMe
 	for index := range result.Daily {
 		byDate[result.Daily[index].Date] = &result.Daily[index]
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT substr(e.created_at, 1, 10) AS day,
+	rows, err := s.sql().QueryContext(ctx, `SELECT substr(e.created_at, 1, 10) AS day,
 		COALESCE(SUM(e.type='task.created'), 0),
 		COALESCE(SUM(e.type='task.completed'), 0),
 		COALESCE(SUM(e.type='comment.created'), 0),
@@ -148,7 +148,7 @@ func (s *Store) AdminMetricsSince(ctx context.Context, since time.Time) (AdminMe
 		return result, err
 	}
 
-	agentRows, err := s.DB.QueryContext(ctx, `SELECT a.id, a.name, a.disabled_at IS NOT NULL,
+	agentRows, err := s.sql().QueryContext(ctx, `SELECT a.id, a.name, a.disabled_at IS NOT NULL,
 		COALESCE(ev.events, 0), COALESCE(ev.claims, 0), COALESCE(ev.completions, 0), ev.last_event_at,
 		(SELECT MAX(k.last_used_at) FROM tokens k WHERE k.actor_id=a.id)
 		FROM actors a

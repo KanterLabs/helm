@@ -22,9 +22,6 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request, identi
 		s.writeError(w, 400, "invalid_idempotency_key", "a stable Idempotency-Key of at most 255 bytes is required", nil)
 		return
 	}
-	if !s.admitMutationRate(w, r, identity) {
-		return
-	}
 	limits := s.attachmentLimits()
 	r.Body = http.MaxBytesReader(w, r.Body, limits.MaxFileBytes+(64<<10))
 	reader, err := r.MultipartReader()
@@ -127,21 +124,58 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request, identi
 	encoded, _ := json.Marshal(a)
 	sum := sha256.Sum256(encoded)
 	hash := hex.EncodeToString(sum[:])
-	// Store reservation and keyed replay remain serialized through installation;
-	// no body bytes are kept by the global JSON idempotency response cache.
-	s.idemMu.Lock()
-	defer s.idemMu.Unlock()
-	a, replay, err := s.Store.ReserveAttachment(r.Context(), a, key, hash, limits.ProjectQuotaBytes)
+	// Image decoding and hashing happen before writer acquisition. A crash
+	// after rename can leave an unlinked object, never a half-ready row.
+	var replay bool
+	var retryAfter int64
+	err = s.Store.WithMutation(r.Context(), func(st *store.Store) error {
+		current, e := identity.ForWrite(st, r)
+		if e != nil {
+			return e
+		}
+		latest, e := st.ResolveTaskReference(r.Context(), task.ID)
+		if e != nil {
+			return e
+		}
+		if current.Actor.ID != identity.Actor.ID || current.SessionID != identity.SessionID ||
+			idempotencyStoreKey(current, key) != idempotencyStoreKey(identity, key) ||
+			idempotencyRequestHash(r, current) != idempotencyRequestHash(r, identity) ||
+			latest.ProjectID != task.ProjectID || !current.CanProject(latest.ProjectID) || !current.HasScope("tasks:write") {
+			return store.ErrForbidden
+		}
+		existing, found, e := st.AttachmentReplay(r.Context(), a, key, hash)
+		if e != nil {
+			return e
+		}
+		if found {
+			a = existing
+			replay = true
+			return nil
+		}
+		if retryAfter = s.mutationRetryAfter(r, current); retryAfter > 0 {
+			return errors.New("upload rate limited")
+		}
+		if e = verifyTaskWrite(st, r, current, mutationPath(r)); e != nil {
+			return e
+		}
+		a, replay, e = st.ReserveAttachment(r.Context(), a, key, hash, limits.ProjectQuotaBytes)
+		if e != nil || replay {
+			return e
+		}
+		if e = st.InstallAttachment(s.attachmentRoot(), a.ID, prepared); e != nil {
+			return e
+		}
+		return st.MarkAttachmentReady(r.Context(), a.ID)
+	})
+	if retryAfter > 0 {
+		s.writeMutationRateLimit(w, retryAfter)
+		return
+	}
 	if err != nil {
 		s.writeStoreError(w, err)
 		return
 	}
 	if replay {
-		checked, e := s.Store.GetAttachment(r.Context(), a.ID)
-		if e != nil {
-			s.writeStoreError(w, e)
-			return
-		}
 		path, e := attachments.ObjectPath(s.attachmentRoot(), a.ID, false)
 		if e != nil {
 			s.writeError(w, 404, "not_found", "attachment content is unavailable", nil)
@@ -151,18 +185,6 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request, identi
 		if e != nil || !info.Mode().IsRegular() || info.Size() != a.SizeBytes {
 			_ = s.Store.SetAttachmentReadiness(r.Context(), a.ID, false)
 			s.writeError(w, 404, "not_found", "attachment content is unavailable", nil)
-			return
-		}
-		a = checked
-	}
-	if !replay {
-		if err = prepared.Install(s.attachmentRoot(), a.ID); err != nil {
-			_ = s.Store.CancelAttachmentReservation(r.Context(), a.ID)
-			s.writeInternal(w, err)
-			return
-		}
-		if err = s.Store.MarkAttachmentReady(r.Context(), a.ID); err != nil {
-			s.writeInternal(w, err)
 			return
 		}
 	}

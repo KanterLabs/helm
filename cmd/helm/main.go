@@ -198,11 +198,20 @@ func main() {
 	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go api.RunRequestActivityFlusher(signalCtx)
+	remindersDone := make(chan struct{})
+	go func() {
+		defer close(remindersDone)
+		if store.AgentWorkflowEnabled(signalCtx) {
+			data.RunWorkReminders(signalCtx, func(err error) { errorLog("work reminder pass failed", err) })
+		}
+	}()
 	// The neglect-signal projector seeds and tails in the background; the
 	// listeners above are already serving and /readyz never waits for it.
 	if err := api.StartTaskActivitySignalProjector(signalCtx); err != nil {
 		errorLog("task activity signal projector start failed", err)
 	}
+	// Optional outbound alerts start only when the operator enabled them.
+	api.StartExternalAlerts(signalCtx)
 	<-signalCtx.Done()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -222,6 +231,11 @@ func main() {
 			errorLog("tailnet private listener shutdown failed", err)
 		}
 	}
+	select {
+	case <-remindersDone:
+	case <-shutdownCtx.Done():
+		errorLog("work reminders shutdown failed", shutdownCtx.Err())
+	}
 	// Requests are drained; stop the projector before the database closes.
 	// An interrupted pass commits nothing and the next start resumes.
 	if err := api.StopTaskActivitySignalProjector(shutdownCtx); err != nil {
@@ -234,6 +248,11 @@ func main() {
 	// drained by Shutdown above, so a deploy or restart does not lose counts.
 	if err := api.FlushRequestActivity(shutdownCtx); err != nil {
 		errorLog("request activity flush failed", err)
+	}
+	// The signal already stopped polling. Drain any provider response with
+	// its own call and storage budget before deferred database closure.
+	if err := api.StopExternalAlerts(); err != nil {
+		errorLog("external alert worker shutdown failed", err)
 	}
 }
 
@@ -276,7 +295,11 @@ func runMigrationInfo(output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(output, "latest_schema_version=%d\nmigration_digest=%s\n", version, digest)
+	// Recovery must guard existing data even when new submissions and
+	// outbound delivery are disabled. Announce writer support independently
+	// of the active feature flags and the migration number.
+	const writers = "work-requests-v1,project-capacity-v1,external-alerts-v1"
+	_, err = fmt.Fprintf(output, "latest_schema_version=%d\nmigration_digest=%s\nwriter_capabilities=%s\n", version, digest, writers)
 	return err
 }
 

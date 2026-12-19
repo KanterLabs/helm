@@ -12,6 +12,9 @@ func (s *Server) dispatchAuthed(w http.ResponseWriter, r *http.Request, identity
 	if s.dispatchMembership(w, r, identity, parts) {
 		return
 	}
+	if s.dispatchExternalAlerts(w, r, identity, parts) {
+		return
+	}
 	if len(parts) == 1 {
 		switch parts[0] {
 		case "projects":
@@ -215,8 +218,10 @@ func (s *Server) dispatchAuthed(w http.ResponseWriter, r *http.Request, identity
 				s.taskChecklist(w, r, identity, parts[1], "")
 			case "hierarchy", "children", "ancestors", "descendants", "parent":
 				s.taskHierarchy(w, r, identity, parts[1], parts[2], "")
-			case "progress":
-				s.taskProgress(w, r, identity, parts[1])
+			case "progress", "handoff":
+				s.taskProgress(w, r, identity, parts[1], parts[2] == "handoff")
+			case "review":
+				s.reviewTask(w, r, identity, parts[1])
 			case "heartbeat":
 				s.taskHeartbeat(w, r, identity, parts[1])
 			case "move":

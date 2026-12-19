@@ -39,6 +39,11 @@ components:
           maxLength: 100000
         priority:
           $ref: "#/components/schemas/Priority"
+        priority_reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Nonblank justification for a new urgent task, urgent Backlog entry or fresh urgent agent capture when agent_priority_v2 is enabled.
         task_key:
           $ref: "#/components/schemas/Identifier"
         lease_seconds:
@@ -103,6 +108,14 @@ components:
           type: string
         title:
           type: string
+        priority:
+          $ref: "#/components/schemas/Priority"
+        recommendation:
+          type: string
+          enum: [owned, recover_active, ready]
+        unlocks_urgent:
+          type: boolean
+          description: Completing this prerequisite would satisfy the last open dependency of an urgent task.
         next_action:
           type: string
         finish_condition:
@@ -135,8 +148,8 @@ components:
         The requested work cannot be admitted. Codes include
         project_capacity_reached, agent_already_active, eligible_task_exists,
         task_not_eligible, task_already_claimed, agent_session_in_use, and
-        idempotency_key_reused. Details may include project counts and visible
-        task keys. Tasks outside the caller's scope are never identified.
+        idempotency_key_reused. Details may include active_count, limit,
+        exits_needed for the requested entry, recommendation and visible task keys. Tasks outside the caller's scope are never identified.
       content:
         application/json:
           schema:

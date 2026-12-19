@@ -100,13 +100,13 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request, identity 
 			s.writeError(w, http.StatusBadRequest, "invalid_request", "ids or all=true is required", nil)
 			return
 		}
-		s.mutationRateOnly(w, r, identity, func() (int, []byte, string, error) {
+		s.mutationRateOnly(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
 			count := 0
 			var err error
 			if all {
-				count, err = s.Store.MarkAllNotificationsReadScoped(r.Context(), identity.Actor.ID, scopedProjectIDs(identity))
+				count, err = st.MarkAllNotificationsReadScoped(r.Context(), identity.Actor.ID, scopedProjectIDs(identity))
 			} else {
-				count, err = s.Store.MarkNotificationsReadScoped(r.Context(), identity.Actor.ID, payload.IDs, scopedProjectIDs(identity))
+				count, err = st.MarkNotificationsReadScoped(r.Context(), identity.Actor.ID, payload.IDs, scopedProjectIDs(identity))
 			}
 			if err != nil {
 				return 0, nil, "", err
@@ -156,13 +156,13 @@ func (s *Server) notification(w http.ResponseWriter, r *http.Request, identity a
 		}
 		readValue = *payload.Read
 	}
-	s.mutationRateOnly(w, r, identity, func() (int, []byte, string, error) {
+	s.mutationRateOnly(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
 		var item store.Notification
 		var err error
 		if r.Method == http.MethodPatch {
-			item, err = s.Store.SetNotificationReadScoped(r.Context(), identity.Actor.ID, id, readValue, scopedProjectIDs(identity))
+			item, err = st.SetNotificationReadScoped(r.Context(), identity.Actor.ID, id, readValue, scopedProjectIDs(identity))
 		} else {
-			item, err = s.Store.MarkNotificationReadScoped(r.Context(), identity.Actor.ID, id, scopedProjectIDs(identity))
+			item, err = st.MarkNotificationReadScoped(r.Context(), identity.Actor.ID, id, scopedProjectIDs(identity))
 		}
 		if err != nil {
 			return 0, nil, "", err
@@ -196,6 +196,7 @@ func (s *Server) notificationPreferences(w http.ResponseWriter, r *http.Request,
 			Mentions     *bool `json:"mentions"`
 			Blockers     *bool `json:"blockers"`
 			StateChanges *bool `json:"state_changes"`
+			WorkRequests *bool `json:"work_requests"`
 		}
 		fields, err := decodeJSONObject(r, &payload)
 		if err != nil {
@@ -204,13 +205,13 @@ func (s *Server) notificationPreferences(w http.ResponseWriter, r *http.Request,
 		}
 		for name := range fields {
 			switch name {
-			case "assignments", "mentions", "blockers", "state_changes":
+			case "assignments", "mentions", "blockers", "state_changes", "work_requests":
 			default:
 				s.writeError(w, http.StatusBadRequest, "invalid_request", "unknown preference field: "+name, nil)
 				return
 			}
 		}
-		if err := rejectJSONNull(fields, "assignments", "mentions", "blockers", "state_changes"); err != nil {
+		if err := rejectJSONNull(fields, "assignments", "mentions", "blockers", "state_changes", "work_requests"); err != nil {
 			s.writeStoreError(w, err)
 			return
 		}
@@ -218,9 +219,9 @@ func (s *Server) notificationPreferences(w http.ResponseWriter, r *http.Request,
 			s.writeError(w, http.StatusBadRequest, "invalid_request", "at least one preference is required", nil)
 			return
 		}
-		input := store.NotificationPreferencesInput{Assignments: payload.Assignments, Mentions: payload.Mentions, Blockers: payload.Blockers, StateChanges: payload.StateChanges}
-		s.mutationRateOnly(w, r, identity, func() (int, []byte, string, error) {
-			updated, err := s.Store.UpdateNotificationPreferences(r.Context(), identity.Actor.ID, input)
+		input := store.NotificationPreferencesInput{Assignments: payload.Assignments, Mentions: payload.Mentions, Blockers: payload.Blockers, StateChanges: payload.StateChanges, WorkRequests: payload.WorkRequests}
+		s.mutationRateOnly(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			updated, err := st.UpdateNotificationPreferences(r.Context(), identity.Actor.ID, input)
 			if err != nil {
 				return 0, nil, "", err
 			}
@@ -349,8 +350,8 @@ func (s *Server) watches(w http.ResponseWriter, r *http.Request, identity auth.I
 				return
 			}
 		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			watch, err := s.Store.CreateWatch(r.Context(), identity.Actor.ID, projectReference, taskReference)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			watch, err := st.CreateWatch(r.Context(), identity.Actor.ID, projectReference, taskReference)
 			if err != nil {
 				return 0, nil, "", err
 			}
@@ -390,15 +391,15 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request, identity auth.Ide
 	if s.idempotencyReplay(w, r, identity) {
 		return
 	}
-	s.mutationRateOnly(w, r, identity, func() (int, []byte, string, error) {
-		watch, err := s.Store.GetWatch(r.Context(), id, identity.Actor.ID)
+	s.mutationRateOnly(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		watch, err := st.GetWatch(r.Context(), id, identity.Actor.ID)
 		if err != nil {
 			return 0, nil, "", err
 		}
 		if !identity.CanProject(watch.ProjectID) {
 			return 0, nil, "", store.ErrForbidden
 		}
-		if err := s.Store.DeleteWatch(r.Context(), identity.Actor.ID, id); err != nil {
+		if err := st.DeleteWatch(r.Context(), identity.Actor.ID, id); err != nil {
 			return 0, nil, "", err
 		}
 		return http.StatusNoContent, nil, "", nil
@@ -406,6 +407,9 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request, identity auth.Ide
 }
 
 func (s *Server) projectWatch(w http.ResponseWriter, r *http.Request, identity auth.Identity, reference string) {
+	if r.Method == http.MethodPost && (!requireNotificationWrite(w, identity) || s.idempotencyReplay(w, r, identity)) {
+		return
+	}
 	project, err := s.Store.GetProject(r.Context(), reference)
 	if err != nil {
 		s.writeStoreError(w, err)
@@ -427,14 +431,8 @@ func (s *Server) projectWatch(w http.ResponseWriter, r *http.Request, identity a
 		}
 		s.writeCollection(w, items, "")
 	case http.MethodPost:
-		if !requireNotificationWrite(w, identity) {
-			return
-		}
-		if s.idempotencyReplay(w, r, identity) {
-			return
-		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			watch, err := s.Store.CreateProjectWatch(r.Context(), identity.Actor.ID, project.ID)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			watch, err := st.CreateProjectWatch(r.Context(), identity.Actor.ID, project.ID)
 			if err != nil {
 				return 0, nil, "", err
 			}
@@ -448,6 +446,9 @@ func (s *Server) projectWatch(w http.ResponseWriter, r *http.Request, identity a
 }
 
 func (s *Server) taskWatch(w http.ResponseWriter, r *http.Request, identity auth.Identity, reference string) {
+	if r.Method == http.MethodPost && (!requireNotificationWrite(w, identity) || s.idempotencyReplay(w, r, identity)) {
+		return
+	}
 	task, err := s.Store.ResolveTaskReference(r.Context(), reference)
 	if err != nil {
 		s.writeStoreError(w, err)
@@ -469,14 +470,8 @@ func (s *Server) taskWatch(w http.ResponseWriter, r *http.Request, identity auth
 		}
 		s.writeCollection(w, items, "")
 	case http.MethodPost:
-		if !requireNotificationWrite(w, identity) {
-			return
-		}
-		if s.idempotencyReplay(w, r, identity) {
-			return
-		}
-		s.mutation(w, r, identity, func() (int, []byte, string, error) {
-			watch, err := s.Store.CreateTaskWatch(r.Context(), identity.Actor.ID, task.ID)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			watch, err := st.CreateTaskWatch(r.Context(), identity.Actor.ID, task.ID)
 			if err != nil {
 				return 0, nil, "", err
 			}

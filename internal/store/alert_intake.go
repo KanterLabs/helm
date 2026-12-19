@@ -344,7 +344,7 @@ func (s *Store) populateAlertSource(ctx context.Context, task *Task) error {
 	var source AlertSource
 	var evidence string
 	var previousTaskID, previousKey sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT c.integration, c.alert_type, c.resource_name, c.resource_id, c.evidence, c.occurrence_count, c.first_received_at, c.last_received_at, pt.id, pp.key || '-' || pt.number
+	err := s.sql().QueryRowContext(ctx, `SELECT c.integration, c.alert_type, c.resource_name, c.resource_id, c.evidence, c.occurrence_count, c.first_received_at, c.last_received_at, pt.id, pp.key || '-' || pt.number
 		FROM alert_conditions c
 		LEFT JOIN alert_conditions prev ON prev.id = c.previous_condition_id
 		LEFT JOIN tasks pt ON pt.id = prev.task_id AND pt.deleted_at IS NULL

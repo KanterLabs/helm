@@ -119,7 +119,7 @@ def _parse_strict_bool(value: str) -> bool:
 def cmd_notification_preferences(client: Client, args: argparse.Namespace) -> Any:
     """Read or update explicitly selected notification preference categories."""
 
-    fields = ("assignments", "mentions", "blockers", "state_changes")
+    fields = ("assignments", "mentions", "blockers", "state_changes", "work_requests")
     body: dict[str, bool] = {}
     for field in fields:
         value = getattr(args, field, None)
@@ -207,5 +207,3 @@ def cmd_watches_remove(client: Client, args: argparse.Namespace) -> Any:
     if payload is not None:
         result["watch"] = payload
     return result
-
-

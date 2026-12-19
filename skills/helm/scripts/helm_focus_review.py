@@ -44,6 +44,7 @@ def cmd_focus_review(client, args):
         state = read_cursor(str(getattr(args, 'cursor', '') or ''), project_id, focus_ref)
         scope = {}
         dispositions = {}
+        unavailable = {}
         queues_next = {}
         focus_after = state.get('focus_after', '')
         backlog_after = state.get('backlog_after', '')
@@ -124,6 +125,8 @@ def cmd_focus_review(client, args):
                     # A task may occur as a prerequisite in several queues.
                     # Retain every disposition rather than overwrite conflicts.
                     dispositions.setdefault(task['id'], set()).add(item.get('disposition'))
+                    if item.get('disposition') == 'unavailable' and isinstance(item.get('reason'), str):
+                        unavailable.setdefault(task['id'], set()).add(item['reason'][:100])
             if not focus_ref and backlog_after != '!':
                 query = {'state': 'backlog', 'release': 'unassigned', 'limit': limits['task_limit']}
                 if supported(days):  # older servers ignore it: same request, same answer
@@ -195,6 +198,8 @@ def cmd_focus_review(client, args):
                 result['tasks'].append({'id': task['id'], 'key': task['key'], 'title': task.get('title'),
                                         'activity': activity, 'timeline_next': timeline_cursor,
                                         'dispositions': sorted(d for d in task_dispositions if d)})
+                if task['id'] in unavailable:
+                    result['tasks'][-1]['unavailable_reasons'] = sorted(unavailable[task['id']])
                 if timeline_cursor:
                     result.setdefault('history_continuations', []).append({
                         'task_key': task['key'], 'before': timeline_cursor,

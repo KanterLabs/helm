@@ -71,23 +71,23 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request, identity aut
 			duration = time.Duration(*seconds) * time.Second
 		}
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
 		var task store.Task
 		var err error
 		switch action {
 		case "claim":
-			task, err = s.Store.ClaimTask(r.Context(), id, identity.Actor.ID, duration, version)
+			task, err = st.ClaimTask(r.Context(), id, identity.Actor.ID, duration, version)
 		case "renew":
 			if identity.IsToken {
-				task, err = s.Store.RenewTaskWithClaim(r.Context(), id, identity.Actor.ID, duration, version, agentAdmissionSession(r, identity)...)
+				task, err = st.RenewTaskWithClaim(r.Context(), id, identity.Actor.ID, duration, version, agentAdmissionSession(r, identity)...)
 			} else {
-				task, err = s.Store.RenewTask(r.Context(), id, identity.Actor.ID, duration, version)
+				task, err = st.RenewTask(r.Context(), id, identity.Actor.ID, duration, version)
 			}
 		case "release":
 			if identity.IsToken {
-				task, err = s.Store.ReleaseTaskWithClaim(r.Context(), id, identity.Actor.ID, version, agentAdmissionSession(r, identity)...)
+				task, err = st.ReleaseTaskWithClaim(r.Context(), id, identity.Actor.ID, version, agentAdmissionSession(r, identity)...)
 			} else {
-				task, err = s.Store.ReleaseTask(r.Context(), id, identity.Actor.ID, version)
+				task, err = st.ReleaseTask(r.Context(), id, identity.Actor.ID, version)
 			}
 		case "complete":
 			comment := ""
@@ -95,9 +95,9 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request, identity aut
 				comment = *payload.Comment
 			}
 			if identity.IsToken {
-				task, err = s.Store.CompleteTaskWithCommentWithClaim(r.Context(), id, identity.Actor.ID, version, comment, agentAdmissionSession(r, identity)...)
+				task, err = st.CompleteTaskWithCommentWithClaim(r.Context(), id, identity.Actor.ID, version, comment, agentAdmissionSession(r, identity)...)
 			} else {
-				task, err = s.Store.CompleteTaskWithComment(r.Context(), id, identity.Actor.ID, version, comment)
+				task, err = st.CompleteTaskWithComment(r.Context(), id, identity.Actor.ID, version, comment)
 			}
 		case "block":
 			reason := ""
@@ -105,9 +105,9 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request, identity aut
 				reason = *payload.Reason
 			}
 			if identity.IsToken {
-				task, err = s.Store.BlockTaskWithReasonWithClaim(r.Context(), id, identity.Actor.ID, version, reason, agentAdmissionSession(r, identity)...)
+				task, err = st.BlockTaskWithReasonWithClaim(r.Context(), id, identity.Actor.ID, version, reason, agentAdmissionSession(r, identity)...)
 			} else {
-				task, err = s.Store.BlockTaskWithReason(r.Context(), id, identity.Actor.ID, version, reason)
+				task, err = st.BlockTaskWithReason(r.Context(), id, identity.Actor.ID, version, reason)
 			}
 		}
 		if err != nil {

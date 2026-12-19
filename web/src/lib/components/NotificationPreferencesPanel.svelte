@@ -20,7 +20,7 @@
       {#if loading}<div class="notifications-status" role="status">Loading preferences…</div>{:else if preferences}
         <fieldset disabled={saving}>
           <legend class="sr-only">Notification preferences</legend>
-          {#each preferenceOptions as option}
+          {#each preferenceOptions.filter((option) => typeof preferences?.[option.key] === 'boolean') as option}
             <label><input type="checkbox" checked={preferences[option.key]} on:change={() => void onSetPreference(option.key)} /><span>{option.label}</span></label>
           {/each}
         </fieldset>

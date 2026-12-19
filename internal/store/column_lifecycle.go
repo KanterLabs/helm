@@ -159,7 +159,7 @@ func validateColumnBugLifecycleTransitionTx(ctx context.Context, tx dependencySQ
 }
 
 func (s *Store) StateColumn(ctx context.Context, projectID, state string) (Column, error) {
-	row := s.DB.QueryRowContext(ctx, columnSelect+` WHERE project_id = ? AND semantic_state = ? AND archived_at IS NULL ORDER BY CASE WHEN semantic_state = 'backlog' AND lower(trim(name)) = 'bugs' THEN 1 ELSE 0 END, position, id LIMIT 1`, projectID, state)
+	row := s.sql().QueryRowContext(ctx, columnSelect+` WHERE project_id = ? AND semantic_state = ? AND archived_at IS NULL ORDER BY CASE WHEN semantic_state = 'backlog' AND lower(trim(name)) = 'bugs' THEN 1 ELSE 0 END, position, id LIMIT 1`, projectID, state)
 	column, err := columnFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Column{}, notFound(fmt.Sprintf("%s column not found", state))

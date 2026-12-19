@@ -64,7 +64,7 @@ func (s *Store) agentWork(ctx context.Context, taskID string) (*AgentWork, error
 // fractional-second handling at the inclusive 15-minute boundary.
 func (s *Store) agentWorkAt(ctx context.Context, taskID string, at time.Time) (*AgentWork, error) {
 	cutoff := agentWorkStaleCutoff(at)
-	row := s.DB.QueryRowContext(ctx, `SELECT aw.operation_id, aw.actor_id, aw.state, aw.phase, aw.summary, aw.next_action, aw.checkpoint_refs, aw.checkpoint_completed, aw.checkpoint_total, aw.started_at, aw.updated_at, CASE WHEN julianday(aw.updated_at) <= julianday(?) THEN 1 ELSE 0 END, CASE WHEN t.completed_at IS NOT NULL THEN 1 ELSE 0 END FROM task_agent_work aw JOIN tasks t ON t.id=aw.task_id WHERE aw.task_id=? AND t.deleted_at IS NULL`, cutoff, taskID)
+	row := s.sql().QueryRowContext(ctx, `SELECT aw.operation_id, aw.actor_id, aw.state, aw.phase, aw.summary, aw.next_action, aw.checkpoint_refs, aw.checkpoint_completed, aw.checkpoint_total, aw.started_at, aw.updated_at, CASE WHEN julianday(aw.updated_at) <= julianday(?) THEN 1 ELSE 0 END, CASE WHEN t.completed_at IS NOT NULL THEN 1 ELSE 0 END FROM task_agent_work aw JOIN tasks t ON t.id=aw.task_id WHERE aw.task_id=? AND t.deleted_at IS NULL`, cutoff, taskID)
 	work, err := scanAgentWork(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -133,7 +133,7 @@ func (s *Store) HeartbeatAgentWork(ctx context.Context, taskID, operationID, act
 		if snapshotOperationID != validatedOperationID || snapshotActorID != actorID {
 			return forbidden("a matching agent work snapshot is required")
 		}
-		return forbidden("an active claim owned by this actor is required")
+		return ErrClaimLost
 	})
 	if err != nil {
 		return Task{}, err
@@ -195,10 +195,13 @@ func (s *Store) PublishAgentWork(ctx context.Context, taskID string, input Agent
 			if latest.CompletedAt != nil {
 				return conflict("task is already finished", nil)
 			}
-			return forbidden("an active claim owned by this actor is required")
+			return ErrClaimLost
 		}
 
 		if err := checkAgentAdmissionSessionTx(ctx, tx, taskID, actorID, session); err != nil {
+			return err
+		}
+		if err := prepareTransferTx(ctx, tx, current, actorID, &validated); err != nil {
 			return err
 		}
 		if validated.NextAction != "" {
@@ -273,7 +276,10 @@ func (s *Store) PublishAgentWork(ctx context.Context, taskID string, input Agent
 			return err
 		}
 		_, err = linkTaskAttachmentsTx(ctx, tx, taskID, actorID, validated.AttachmentIDs, "", historyID, false)
-		return err
+		if err != nil {
+			return err
+		}
+		return publishWorkRequestTx(ctx, tx, current, actorID, historyID, validated)
 	})
 	if err != nil {
 		if needsFreshConflictTask {

@@ -69,7 +69,7 @@ func (s *Store) ProjectIntelligenceSnapshot(ctx context.Context, actorID string,
 		projectPredicate = " AND p.id IN (" + strings.Join(placeholders, ",") + ")"
 	}
 
-	rows, err := s.DB.QueryContext(ctx, `
+	rows, err := s.sql().QueryContext(ctx, `
 		WITH task_rollup AS (
 			SELECT t.project_id,
 				SUM(CASE WHEN t.completed_at IS NULL THEN 1 ELSE 0 END) AS open_tasks,
@@ -86,7 +86,7 @@ func (s *Store) ProjectIntelligenceSnapshot(ctx context.Context, actorID string,
 			GROUP BY t.project_id
 		), agent_rollup AS (
 			SELECT t.project_id,
-				SUM(CASE WHEN aw.state IN ('waiting','handoff') OR julianday(aw.updated_at) <= julianday(?) THEN 1 ELSE 0 END) AS action_needed,
+				SUM(CASE WHEN `+actionablePulseSQL+` THEN 1 ELSE 0 END) AS action_needed,
 				SUM(CASE WHEN julianday(aw.updated_at) <= julianday(?) THEN 1 ELSE 0 END) AS stale_agent_work
 			FROM task_agent_work aw JOIN tasks t ON t.id=aw.task_id
 			WHERE t.deleted_at IS NULL AND t.completed_at IS NULL

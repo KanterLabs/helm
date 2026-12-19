@@ -137,7 +137,7 @@ def _task_action_with_uuid(
     action: str,
     body: dict[str, Any] | None,
 ) -> Any:
-    operation_id = _new_operation_id(getattr(args, "operation_id", None))
+    args.operation_id = operation_id = _new_operation_id(getattr(args, "operation_id", None))
     current = _task(client, str(getattr(args, "task", "")))
     path = "/tasks/" + parse.quote(str(current["id"]), safe="") + "/" + action
     request_kwargs: dict[str, Any] = {
@@ -154,7 +154,15 @@ def cmd_renew(client: Client, args: argparse.Namespace) -> Any:
     """Renew only the current owner's active lease through the exact route."""
 
     lease_seconds = getattr(args, "lease_seconds", 1800)
-    return _task_action_with_uuid(client, args, "renew", {"lease_seconds": lease_seconds})
+    result = _task_action_with_uuid(client, args, "renew", {"lease_seconds": lease_seconds})
+    config = _active_config.get()
+    session = _agent_session_id() if config else ""
+    if session:
+        record = _admission_record(config, session, args.task)
+        if record and record.get("lease_seconds") != lease_seconds:
+            record.update(lease_seconds=lease_seconds)
+            _write_admission_record(config, session, record)
+    return result
 
 
 def cmd_release(client: Client, args: argparse.Namespace) -> Any:
@@ -162,7 +170,7 @@ def cmd_release(client: Client, args: argparse.Namespace) -> Any:
 
     result = _task_action_with_uuid(client, args, "release", None)
     if isinstance(result, dict):
-        _clear_matching_session(result.get("task"), str(result.get("operation_id", "")))
+        _clear_matching_session(result.get("task"), operation_id=None)
     return result
 
 
@@ -208,5 +216,3 @@ def cmd_dependency_remove(client: Client, args: argparse.Namespace) -> Any:
         idempotency_key=_new_mutation_idempotency(operation_id),
     )
     return {"task": payload, "operation_id": operation_id}
-
-

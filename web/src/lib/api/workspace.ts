@@ -7,6 +7,10 @@ export type Health = {
   project_id: string;
   active: number;
   limit: number;
+  free_slots?: number;
+  exits_needed?: number;
+  awaiting_decision?: number;
+  missing_claims?: number;
   unowned: number;
   expired: number;
   blocked: number;
@@ -21,7 +25,10 @@ export type History = {
   name: string;
   finished: number;
   handoffs: number;
+  /** Estimate inferred from a handoff followed by completion. */
   accepted: number;
+  /** Acceptances recorded as reviewer decisions; absent on older servers. */
+  recorded_acceptances?: number;
   rework: number;
   wait_seconds: number;
 };

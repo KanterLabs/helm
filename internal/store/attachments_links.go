@@ -57,7 +57,7 @@ func (s *Store) AttachmentsForProgress(ctx context.Context, id string) ([]Attach
 	return s.attachmentsForSource(ctx, "progress_id", id)
 }
 func (s *Store) attachmentsForSource(ctx context.Context, column, id string) ([]Attachment, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+attachmentColumns+` FROM task_attachments a JOIN task_attachment_links l ON l.attachment_id=a.id WHERE l.`+column+`=? AND a.status='published' AND `+visibleAttachment+` ORDER BY l.position,a.id`, id)
+	rows, err := s.sql().QueryContext(ctx, `SELECT `+attachmentColumns+` FROM task_attachments a JOIN task_attachment_links l ON l.attachment_id=a.id WHERE l.`+column+`=? AND a.status='published' AND `+visibleAttachment+` ORDER BY l.position,a.id`, id)
 	if err != nil {
 		return nil, err
 	}

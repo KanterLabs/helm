@@ -37,7 +37,7 @@ func checkAssignment(ctx context.Context, tx dependencySQL, id string, previous 
 }
 
 func (s *Store) Assignees(ctx context.Context, projectID, q, current string) ([]AssigneeOption, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT a.id,a.name,a.kind FROM actors a WHERE `+eligibleActorSQL+
+	rows, err := s.sql().QueryContext(ctx, `SELECT a.id,a.name,a.kind FROM actors a WHERE `+eligibleActorSQL+
 		` AND (a.id=? OR instr(lower(a.name),lower(?))>0) ORDER BY a.id=? DESC,a.kind DESC,lower(a.name),a.id LIMIT 51`, projectID, projectID, current, strings.TrimSpace(q), current)
 	if err != nil {
 		return nil, err
@@ -86,7 +86,7 @@ func visibleWorkProjects(ids []string) (string, []any) {
 func (s *Store) WorkContext(ctx context.Context, ids []string) (WorkContext, error) {
 	out := WorkContext{Columns: []Column{}, Focus: []WorkFocus{}}
 	scope, args := visibleWorkProjects(ids)
-	rows, err := s.DB.QueryContext(ctx, columnSelect+" WHERE archived_at IS NULL AND project_id IN ("+scope+") ORDER BY project_id,position,id", args...)
+	rows, err := s.sql().QueryContext(ctx, columnSelect+" WHERE archived_at IS NULL AND project_id IN ("+scope+") ORDER BY project_id,position,id", args...)
 	if err != nil {
 		return out, err
 	}
@@ -101,7 +101,7 @@ func (s *Store) WorkContext(ctx context.Context, ids []string) (WorkContext, err
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
-	releases, err := s.DB.QueryContext(ctx, `SELECT version,id,project_id,name,CASE WHEN released_at IS NULL THEN 'planned' ELSE 'released' END FROM releases WHERE project_id IN (`+scope+`) ORDER BY released_at IS NOT NULL,lower(name),id`, args...)
+	releases, err := s.sql().QueryContext(ctx, `SELECT version,id,project_id,name,CASE WHEN released_at IS NULL THEN 'planned' ELSE 'released' END FROM releases WHERE project_id IN (`+scope+`) ORDER BY released_at IS NOT NULL,lower(name),id`, args...)
 	if err != nil {
 		return out, err
 	}

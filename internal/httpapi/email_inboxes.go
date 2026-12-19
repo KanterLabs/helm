@@ -63,6 +63,9 @@ func (s *Server) emailInboxes(w http.ResponseWriter, r *http.Request, identity a
 		}
 		s.writeJSON(w, http.StatusOK, response)
 	case http.MethodPost:
+		if !s.secretResponseAllowed(w, r) {
+			return
+		}
 		var payload struct {
 			Name     string `json:"name"`
 			Project  string `json:"project"` // ignored: tickets land in the ticket queue
@@ -107,12 +110,14 @@ func (s *Server) emailInbox(w http.ResponseWriter, r *http.Request, identity aut
 	id := parts[1]
 	switch {
 	case len(parts) == 2 && r.Method == http.MethodDelete:
-		if _, err := s.Store.DisableEmailInbox(r.Context(), id, identity.Actor.ID); err != nil {
-			s.writeStoreError(w, err)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			_, err := st.DisableEmailInbox(r.Context(), id, identity.Actor.ID)
+			return http.StatusNoContent, nil, "", err
+		})
+	case len(parts) == 3 && r.Method == http.MethodPost:
+		if !s.secretResponseAllowed(w, r) {
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
-	case len(parts) == 3 && r.Method == http.MethodPost:
 		inbox, err := s.Store.ReplaceEmailInboxAddress(r.Context(), id, identity.Actor.ID)
 		if err != nil {
 			s.writeStoreError(w, err)

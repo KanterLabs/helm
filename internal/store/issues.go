@@ -12,7 +12,7 @@ import (
 // a partially upgraded/manual fixture remains readable; normal create and
 // update paths always enforce the row's presence for kind=bug.
 func (s *Store) getBugDetails(ctx context.Context, taskID string) (*Bug, error) {
-	row := s.DB.QueryRowContext(ctx, `SELECT reporter_id, severity, actual_behavior, expected_behavior, reproduction_steps, environment, affected_version, resolution, resolved_by, resolved_at, duplicate_of FROM bug_details WHERE task_id=?`, taskID)
+	row := s.sql().QueryRowContext(ctx, `SELECT reporter_id, severity, actual_behavior, expected_behavior, reproduction_steps, environment, affected_version, resolution, resolved_by, resolved_at, duplicate_of FROM bug_details WHERE task_id=?`, taskID)
 	bug, err := bugFromRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -157,7 +157,7 @@ func (s *Store) listIssues(ctx context.Context, filter TaskFilter, allowExtra bo
 	query, args = appendIssueFilters(query, args, filter, readAt)
 	query += ` ORDER BY t.project_id, c.position, t.position, t.number, t.id LIMIT ? OFFSET ?`
 	args = append(args, filter.Limit+1, filter.Cursor)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -262,7 +262,7 @@ func appendIssueFilters(query string, args []any, filter TaskFilter, readAt time
 		}
 	}
 	if filter.ActionNeeded {
-		query += ` AND EXISTS (SELECT 1 FROM task_agent_work aw WHERE aw.task_id=t.id AND (aw.state IN ('waiting', 'handoff') OR julianday(aw.updated_at) <= julianday(?)))`
+		query += ` AND EXISTS (SELECT 1 FROM task_agent_work aw WHERE aw.task_id=t.id AND ` + actionablePulseSQL + `)`
 		args = append(args, staleCutoff)
 	}
 	if filter.Label != "" {

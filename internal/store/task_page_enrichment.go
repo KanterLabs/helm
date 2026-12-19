@@ -42,11 +42,11 @@ func (s *Store) enrichTaskPageProjection(ctx context.Context, tasks []Task, at t
 	}
 	prefix := "WITH page(id,pid) AS (VALUES " + strings.TrimSuffix(strings.Repeat("(?,?),", len(tasks)), ",") +
 		"), visible AS (SELECT t.* FROM page JOIN tasks t ON t.id=page.id AND t.project_id=page.pid WHERE t.deleted_at IS NULL) "
-	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, release, err := s.readSnapshot(ctx)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer release()
 	read := func(query string, handle func(*pageRow) error, extra ...any) error {
 		rows, err := tx.QueryContext(ctx, prefix+query, append(args, extra...)...)
 		if err != nil {
@@ -62,21 +62,26 @@ func (s *Store) enrichTaskPageProjection(ctx context.Context, tasks []Task, at t
 	}
 	seen := 0
 	parents := map[string][]*TaskHierarchyReference{}
+	// Reuse the visible-page, column and assignee joins. Apply the status once
+	// progress and prerequisites have been read from this same snapshot.
+	work := make(map[string]*workProjectionRow, len(tasks))
 	err = read(`SELECT t.id,p.key,p.checklist_completion_policy,COALESCE(a.next_action,''),COALESCE(a.finish_condition,''),
  (SELECT count(*) FROM comments cm WHERE cm.task_id=t.id AND cm.deleted_at IS NULL),
- tk.origin,tk.created_at,c.semantic_state,
- COALESCE(owner.name,''),COALESCE(claimant.name,''),COALESCE(reporter.name,'')
+ tk.origin,tk.created_at,
+ COALESCE(owner.name,''),COALESCE(claimant.name,''),COALESCE(reporter.name,''),`+workProjection+`
  FROM visible t JOIN projects p ON p.id=t.project_id JOIN columns c ON c.id=t.column_id
  LEFT JOIN actors owner ON owner.id=t.assignee_id LEFT JOIN actors claimant ON claimant.id=t.claimed_by
  LEFT JOIN task_agent_work pulse ON pulse.task_id=t.id LEFT JOIN actors reporter ON reporter.id=pulse.actor_id
- LEFT JOIN task_agent_admissions a ON a.task_id=t.id LEFT JOIN tickets tk ON tk.task_id=t.id`, func(r *pageRow) error {
-		var key, policy, next, finish, state string
+ LEFT JOIN task_agent_admissions a ON a.task_id=t.id LEFT JOIN tickets tk ON tk.task_id=t.id`+workJoins, func(r *pageRow) error {
+		var key, policy, next, finish string
 		var owner, claimant, reporter string
 		var origin, created sql.NullString
 		var count int
-		if err := r.Scan(&key, &policy, &next, &finish, &count, &origin, &created, &state, &owner, &claimant, &reporter); err != nil {
+		var projection workProjectionRow
+		if err := projection.scan(r, &key, &policy, &next, &finish, &count, &origin, &created, &owner, &claimant, &reporter); err != nil {
 			return err
 		}
+		work[r.id] = &projection
 		t := byID[r.id]
 		seen++
 		t.AssigneeName, t.ClaimName, t.AgentName = owner, claimant, reporter
@@ -87,10 +92,10 @@ func (s *Store) enrichTaskPageProjection(ctx context.Context, tasks []Task, at t
 		}
 		t.ChecklistSummary.CompletionPolicy = policy
 		if origin.Valid {
-			t.Ticket = &TicketMembership{Origin: origin.String, CreatedAt: created.String, Status: ticketStatusForState(state)}
+			t.Ticket = &TicketMembership{Origin: origin.String, CreatedAt: created.String, Status: ticketStatusForState(projection.state)}
 		}
 		return nil
-	})
+	}, at.UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return err
 	}
@@ -215,7 +220,7 @@ func (s *Store) enrichTaskPageProjection(ctx context.Context, tasks []Task, at t
  JOIN columns pc ON pc.id=pre.column_id WHERE d.task_id=ch.id AND pre.project_id=ch.project_id AND pre.deleted_at IS NULL
  AND (pre.completed_at IS NULL OR pc.semantic_state<>'completed'))),
  SUM(ch.completed_at IS NULL AND aw.task_id IS NOT NULL),
- SUM(CASE WHEN ch.completed_at IS NULL AND (aw.state IN('waiting','handoff') OR julianday(aw.updated_at)<=julianday(?)) THEN 1 ELSE 0 END),
+ SUM(CASE WHEN ch.completed_at IS NULL AND `+actionablePulseSQL+` THEN 1 ELSE 0 END),
  SUM(CASE WHEN ch.completed_at IS NULL AND julianday(aw.updated_at)<=julianday(?) THEN 1 ELSE 0 END)
  FROM visible v JOIN tasks ch ON ch.parent_task_id=v.id AND ch.project_id=v.project_id AND ch.deleted_at IS NULL
  JOIN columns c ON c.id=ch.column_id LEFT JOIN task_agent_work aw ON aw.task_id=ch.id GROUP BY v.id,c.semantic_state`, func(r *pageRow) error {
@@ -241,6 +246,9 @@ func (s *Store) enrichTaskPageProjection(ctx context.Context, tasks []Task, at t
 		if tasks[i].Parent == nil {
 			tasks[i].ParentID = nil
 		}
+		if err := work[tasks[i].ID].apply(ctx, &tasks[i], at); err != nil {
+			return err
+		}
 	}
-	return tx.Commit()
+	return nil
 }

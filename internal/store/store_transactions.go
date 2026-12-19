@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"errors"
 )
 
 // Shared write-transaction entrypoints. Every store mutation that writes an
@@ -22,7 +24,115 @@ type dependencySQL interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
+// A scoped Store routes validation, writes and response hydration through one
+// writer. Nested domain operations use savepoints so a partial bulk operation
+// can discard only a failed item. A lost savepoint invalidates the whole
+// request, even when an item error would normally be included in a 200 reply.
+type mutationWriter struct {
+	tx      *sql.Tx
+	failed  error
+	onAbort []func()
+}
+
+func (s *Store) sql() dependencySQL {
+	if s.writer != nil {
+		return s.writer.tx
+	}
+	return s.DB
+}
+
+// readSnapshot borrows the request's writer when available, so page and
+// admission projections observe uncommitted rows without leasing a second
+// connection. Only an independently opened transaction needs closing.
+func (s *Store) readSnapshot(ctx context.Context) (dependencySQL, func(), error) {
+	if s.writer != nil {
+		return s.writer.tx, func() {}, nil
+	}
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, nil, err
+	}
+	return tx, func() { _ = tx.Rollback() }, nil
+}
+
+// WithMutation serializes the authoritative replay check with all domain
+// effects and the receipt. The callback must use only the supplied Store and
+// must not retain it. Read transactions on other connections stay deferred.
+func (s *Store) WithMutation(ctx context.Context, fn func(*Store) error) error {
+	if s.writer != nil {
+		return s.writer.savepoint(ctx, func(*sql.Tx) error { return fn(s) })
+	}
+	conn, err := s.DB.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// SQLite's default BEGIN is deferred. A zero-row UPDATE takes the writer
+	// lock without reading a prior snapshot, allocating pages or firing triggers.
+	if _, err = tx.ExecContext(ctx, `UPDATE idempotency_keys SET key=key WHERE 0`); err != nil {
+		return err
+	}
+	scoped := &Store{DB: s.DB, writer: &mutationWriter{tx: tx}, evaluationClock: s.evaluationClock, observeQuery: s.observeQuery}
+	// Unpublished files are owned by this request until COMMIT starts.
+	// Leave ambiguous COMMIT results for the existing attachment reconciler.
+	defer scoped.writer.abortFrom(0)
+	if err = fn(scoped); err != nil {
+		return err
+	}
+	if scoped.writer.failed != nil {
+		return scoped.writer.failed
+	}
+	scoped.writer.onAbort = nil
+	if err = tx.Commit(); err != nil {
+		// SQLite can leave the physical transaction open on COMMIT failure.
+		// A sql.Tx is already closed here, so discard its leased connection.
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		return err
+	}
+	s.afterCommit()
+	return nil
+}
+
+func (w *mutationWriter) abortFrom(start int) {
+	for i := len(w.onAbort) - 1; i >= start; i-- {
+		w.onAbort[i]()
+	}
+	w.onAbort = w.onAbort[:start]
+}
+
+func (w *mutationWriter) savepoint(ctx context.Context, fn func(*sql.Tx) error) error {
+	if w.failed != nil {
+		return w.failed
+	}
+	if _, err := w.tx.ExecContext(ctx, `SAVEPOINT helm_operation`); err != nil {
+		w.failed = err
+		return err
+	}
+	start := len(w.onAbort)
+	opErr := fn(w.tx)
+	if opErr != nil {
+		w.abortFrom(start)
+		if _, err := w.tx.ExecContext(ctx, `ROLLBACK TO helm_operation`); err != nil {
+			w.failed = errors.Join(opErr, err)
+			return w.failed
+		}
+	}
+	if _, err := w.tx.ExecContext(ctx, `RELEASE helm_operation`); err != nil {
+		w.failed = errors.Join(opErr, err)
+		return w.failed
+	}
+	return opErr
+}
+
 func (s *Store) withTx(ctx context.Context, fn func(*sql.Tx) error) error {
+	if s.writer != nil {
+		return s.writer.savepoint(ctx, fn)
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -44,6 +154,9 @@ func (s *Store) withTx(ctx context.Context, fn func(*sql.Tx) error) error {
 // at insertion. A dedicated connection and BEGIN IMMEDIATE establish the
 // serialization point before the first validation read.
 func (s *Store) withImmediateDependencyTx(ctx context.Context, fn func(dependencySQL) error) error {
+	if s.writer != nil {
+		return s.writer.savepoint(ctx, func(tx *sql.Tx) error { return fn(tx) })
+	}
 	if err := s.immediateTx(ctx, fn); err != nil {
 		return err
 	}

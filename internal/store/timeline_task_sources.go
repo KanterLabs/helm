@@ -88,7 +88,7 @@ func (s *Store) listTimelineHistory(ctx context.Context, taskID string, boundary
 	}
 	query += ` ORDER BY created_at DESC, timeline_event_cursor DESC, id DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +143,7 @@ func (s *Store) listTimelineComments(ctx context.Context, taskID string, boundar
 	query += ` ORDER BY created_at DESC, timeline_event_cursor DESC, id DESC LIMIT ?`
 	args = append(args, limit)
 	s.observe(query, args)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +199,7 @@ func (s *Store) listTimelineEvents(ctx context.Context, taskID string, boundary 
 	}
 	query += ` ORDER BY created_at DESC, cursor DESC, id DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

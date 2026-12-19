@@ -14,7 +14,7 @@ func (s *Store) GetTaskDependencies(ctx context.Context, reference string) (Task
 }
 
 func (s *Store) listTaskDependencies(ctx context.Context, reference string) (TaskDependencies, error) {
-	task, err := resolveDependencyTask(ctx, s.DB, reference)
+	task, err := resolveDependencyTask(ctx, s.sql(), reference)
 	if err != nil {
 		return TaskDependencies{}, err
 	}
@@ -22,7 +22,7 @@ func (s *Store) listTaskDependencies(ctx context.Context, reference string) (Tas
 		Prerequisites: make([]TaskReference, 0),
 		Dependents:    make([]TaskReference, 0),
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT prerequisite.id, prerequisite.number, prerequisite.title, prerequisite.completed_at, prerequisite_column.semantic_state, prerequisite_project.key
+	rows, err := s.sql().QueryContext(ctx, `SELECT prerequisite.id, prerequisite.number, prerequisite.title, prerequisite.completed_at, prerequisite_column.semantic_state, prerequisite_project.key
 		FROM task_dependencies td
 		JOIN tasks prerequisite ON prerequisite.id=td.prerequisite_task_id
 		JOIN projects prerequisite_project ON prerequisite_project.id=prerequisite.project_id
@@ -51,7 +51,7 @@ func (s *Store) listTaskDependencies(ctx context.Context, reference string) (Tas
 	}
 	rows.Close()
 
-	rows, err = s.DB.QueryContext(ctx, `SELECT dependent.id, dependent.number, dependent.title, dependent.completed_at, dependent_column.semantic_state, dependent_project.key
+	rows, err = s.sql().QueryContext(ctx, `SELECT dependent.id, dependent.number, dependent.title, dependent.completed_at, dependent_column.semantic_state, dependent_project.key
 		FROM task_dependencies td
 		JOIN tasks dependent ON dependent.id=td.task_id
 		JOIN projects dependent_project ON dependent_project.id=dependent.project_id
@@ -156,7 +156,7 @@ func (s *Store) populateTaskDependencySummaries(ctx context.Context, tasks []Tas
 	LEFT JOIN direct_dependents ON direct_dependents.prerequisite_task_id=task.id
 		WHERE task.id IN (` + strings.Join(placeholders, ",") + `)
 	  AND task.deleted_at IS NULL`
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -179,6 +179,9 @@ func (s *Store) populateTaskDependencySummaries(ctx context.Context, tasks []Tas
 	for i := range tasks {
 		if summary, ok := byID[tasks[i].ID]; ok {
 			tasks[i].DependencySummary = summary
+			if summary.Blocked {
+				tasks[i].WorkStatus.blocked()
+			}
 		}
 	}
 	return nil

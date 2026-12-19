@@ -46,10 +46,10 @@ func scanGithubAuditAuthorization(row interface{ Scan(...any) error }) (GithubAu
 }
 
 func (s *Store) GetGithubAuditAuthorization(ctx context.Context, id string) (GithubAuditAuthorization, error) {
-	return scanGithubAuditAuthorization(s.DB.QueryRowContext(ctx, `SELECT `+githubAuditAuthorizationColumns+` FROM github_audit_authorizations WHERE id=?`, id))
+	return scanGithubAuditAuthorization(s.sql().QueryRowContext(ctx, `SELECT `+githubAuditAuthorizationColumns+` FROM github_audit_authorizations WHERE id=?`, id))
 }
 func (s *Store) ListGithubAuditAuthorizations(ctx context.Context, projectID string) ([]GithubAuditAuthorization, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+githubAuditAuthorizationColumns+` FROM github_audit_authorizations WHERE project_id=? ORDER BY created_at DESC,id`, projectID)
+	rows, err := s.sql().QueryContext(ctx, `SELECT `+githubAuditAuthorizationColumns+` FROM github_audit_authorizations WHERE project_id=? ORDER BY created_at DESC,id`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +195,7 @@ func validateGithubAuditAuthorizationTx(ctx context.Context, q dependencySQL, id
 }
 
 func (s *Store) ValidateGithubAuditAuthorization(ctx context.Context, id, projectID, agentID, tokenID string) (GithubAuditAuthorization, error) {
-	return validateGithubAuditAuthorizationTx(ctx, s.DB, id, projectID, agentID, tokenID)
+	return validateGithubAuditAuthorizationTx(ctx, s.sql(), id, projectID, agentID, tokenID)
 }
 
 func (s *Store) RevokeGithubAuditAuthorization(ctx context.Context, id, ownerID string) (GithubAuditAuthorization, error) {

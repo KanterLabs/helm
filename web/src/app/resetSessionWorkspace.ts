@@ -106,6 +106,7 @@ export async function resetSessionWorkspace(): Promise<void> {
   live.events = [];
   myWork.panel = 'tasks';
   myWork.reviewProject = '';
+  myWork.reviewFocus = '';
   live.eventsCursor = undefined;
   settings.codexAccount = null;
   settings.codexLogin = null;

@@ -23,8 +23,9 @@ def _findings(task, activity, now, days, semantic, disposition):
         add('overdue', 'Review the due work and agree a concrete next action.', task['due_at'], 'task.due_at')
     if semantic == 'blocked' or (task.get('dependency_summary') or {}).get('blocked'):
         add('blocked', 'Inspect unresolved prerequisites or the recorded manual blocker.')
-    if disposition in {'owned', 'claimed_elsewhere', 'cross_release_conflict', 'manually_blocked', 'dependency_blocked'}:
+    if disposition in {'owned', 'unavailable', 'claimed_elsewhere', 'cross_release_conflict', 'manually_blocked', 'dependency_blocked'}:
         actions = {'owned': 'Resume owned work before claiming another card.',
+                   'unavailable': 'Check the queue reason and select-next before any admission attempt.',
                    'claimed_elsewhere': 'Coordinate with the current owner; do not override the claim.',
                    'cross_release_conflict': 'Review the prerequisite assigned to another active Focus.',
                    'manually_blocked': 'Resolve the recorded manual blocker within authorized scope.',

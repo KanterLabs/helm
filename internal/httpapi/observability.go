@@ -31,7 +31,11 @@ const (
 // otherwise-known path segments would let an attacker grow the process-local
 // registry without bound.
 var metricRouteTemplates = map[string]struct{}{
-	"/api/v1": {},
+	"/api/v1":                     {},
+	"/api/v1/tasks/:task/handoff": {}, "/api/v1/tasks/:task/review": {},
+	"/api/v1/external-alerts/subscription": {}, "/api/v1/external-alerts/links/:delivery": {},
+	"/api/v1/admin/external-alerts": {}, "/api/v1/admin/external-alerts/channel": {},
+	"/api/v1/admin/external-alerts/deliveries": {}, "/api/v1/admin/external-alerts/deliveries/:delivery/retry": {},
 
 	"/api/v1/work-stream": {}, "/api/v1/work-insights": {}, "/api/v1/work-context": {}, "/api/v1/projects/:project/assignees": {},
 	"/api/v1/search": {}, "/api/v1/search/tasks": {}, "/api/v1/search/projects": {}, "/api/v1/search/views": {},
@@ -63,6 +67,8 @@ var metricRouteTemplates = map[string]struct{}{
 }
 
 var metricDynamicSegments = map[string]string{
+	"deliveries":     ":delivery",
+	"links":          ":delivery",
 	"projects":       ":project",
 	"coolify":        ":secret",
 	"tasks":          ":task",
@@ -201,6 +207,7 @@ func (s *Server) metricsEndpoint(w http.ResponseWriter, r *http.Request) {
 	_ = identity
 	_ = authenticated
 	database := s.collectDatabaseMetrics(r.Context())
+	s.collectPressure(r.Context(), &database)
 	body := s.metricsValue().render(database, s.Cfg.ReleaseSHA)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", metricsContentType)

@@ -70,10 +70,10 @@ func (s *Store) TaskDraftContext(ctx context.Context, projectID, roughQuery stri
 		CompletedTasks: []TaskContextReference{},
 		OpenTasks:      []TaskContextReference{},
 	}
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(1) FROM tasks WHERE project_id=? AND deleted_at IS NULL`, project.ID).Scan(&result.CandidateCount); err != nil {
+	if err := s.sql().QueryRowContext(ctx, `SELECT COUNT(1) FROM tasks WHERE project_id=? AND deleted_at IS NULL`, project.ID).Scan(&result.CandidateCount); err != nil {
 		return TaskDraftContext{}, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `
+	rows, err := s.sql().QueryContext(ctx, `
 		SELECT t.id, t.number, t.title, t.description, t.priority, c.semantic_state,
 		       t.completed_at, t.updated_at,
 		       COALESCE((SELECT group_concat(l.name, char(31)) FROM task_labels tl JOIN labels l ON l.id=tl.label_id WHERE tl.task_id=t.id), ''),

@@ -17,7 +17,7 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": true,
-        "description": "Required client-generated key for safely retrying this dependency\nmutation. The value must contain at least one non-whitespace character\nand be at most 255 characters. Reusing it with the same authenticated\nprincipal, method, path, and payload replays the original response;\nusing it for a different method, path, or payload under that same\nprincipal returns 409 with `idempotency_key_reused`. Different\nprincipals (and bearer credentials) have isolated key namespaces.\n",
+        "description": "Required client-generated key for safely retrying this\nmutation. The value must contain at least one non-whitespace character\nand be at most 255 characters. Reusing it with the same authenticated\nprincipal, method, path, and payload replays the original response;\nusing it for a different method, path, or payload under that same\nprincipal returns 409 with `idempotency_key_reused`. Different\nprincipals (and bearer credentials) have isolated key namespaces.\n",
         "schema": {
           "type": "string",
           "minLength": 1,

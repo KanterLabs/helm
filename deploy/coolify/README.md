@@ -100,6 +100,10 @@ on pve-homelab in `/var/lib/vz/retirements/coolify-legacy-20261019/`.
 They are historical recovery material, not current replicas.
 **Do not restart old Helm writers against those archived datasets.**
 Normal rollback changes the Coolify image only and keeps current data.
+Before a migration, [qualify a recovery writer](../../docs/WRITE_RECOVERY.md#choosing-a-safe-rollback-writer)
+for the highest schema the deployment can install. Both Coolify controllers
+check image metadata before stopping service. The first 045 to 048 transition
+requires a recovery image with all three new capabilities.
 Historical readiness results do not make schema35/40 binaries eligible after041:
 they can ignore human grants and re-elevate configured email. Retain every
 historical image/backup while excluding incompatible binaries from supported

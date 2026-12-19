@@ -190,11 +190,9 @@ func (s *Server) ticketWebhook(w http.ResponseWriter, r *http.Request, identity 
 	id := parts[1]
 	switch {
 	case len(parts) == 2 && r.Method == http.MethodDelete:
-		if err := s.Store.DisableTicketWebhook(r.Context(), id, identity.Actor.ID); err != nil {
-			s.writeStoreError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
+		s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+			return http.StatusNoContent, nil, "", st.DisableTicketWebhook(r.Context(), id, identity.Actor.ID)
+		})
 	case len(parts) == 3 && parts[2] == "rotate" && r.Method == http.MethodPost:
 		if !s.secretResponseAllowed(w, r) {
 			return

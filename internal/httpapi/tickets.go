@@ -37,28 +37,7 @@ func (s *Server) tickets(w http.ResponseWriter, r *http.Request, identity auth.I
 		if !requireScope(w, identity, "tasks:write") {
 			return
 		}
-		project, found, err := s.Store.LookupTicketQueue(r.Context())
-		if err != nil {
-			s.writeStoreError(w, err)
-			return
-		}
-		if !found {
-			// Queue initialization creates a project and retargets existing
-			// integrations. Only workspace administrators may cause it.
-			if !requireAdmin(w, identity) {
-				return
-			}
-			project, err = s.Store.TicketQueue(r.Context())
-			if err != nil {
-				s.writeStoreError(w, err)
-				return
-			}
-		}
-		if !identity.CanProject(project.ID) {
-			s.writeError(w, http.StatusForbidden, "forbidden", "project access is required", nil)
-			return
-		}
-		s.projectTickets(w, r, identity, project.ID)
+		s.projectTickets(w, r, identity, "")
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -141,22 +120,35 @@ func (s *Server) projectTickets(w http.ResponseWriter, r *http.Request, identity
 	if s.idempotencyReplay(w, r, identity) {
 		return
 	}
-	project, err := s.Store.GetProject(r.Context(), reference)
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	if !identity.CanProject(project.ID) {
-		s.writeError(w, http.StatusForbidden, "forbidden", "token is not scoped to this project", nil)
-		return
-	}
 	input, err := decodeTaskInput(r, true)
 	if err != nil {
 		writeTaskInputError(w, err)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		task, err := s.Store.CreateTicket(r.Context(), project.ID, input, identity.Actor.ID)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		var project store.Project
+		var err error
+		if reference == "" {
+			// First-use queue creation and retargeting integrations belong to the
+			// same write as the ticket. Only administrators can initialize it.
+			var found bool
+			project, found, err = st.LookupTicketQueue(r.Context())
+			if err == nil && !found {
+				if !identity.IsAdmin() {
+					return 0, nil, "", store.ErrForbidden
+				}
+				project, err = st.TicketQueue(r.Context())
+			}
+		} else {
+			project, err = st.GetProject(r.Context(), reference)
+		}
+		if err != nil {
+			return 0, nil, "", err
+		}
+		if !identity.CanProject(project.ID) {
+			return 0, nil, "", store.ErrForbidden
+		}
+		task, err := st.CreateTicket(r.Context(), project.ID, input, identity.Actor.ID)
 		if err != nil {
 			return 0, nil, "", err
 		}
@@ -180,6 +172,9 @@ func (s *Server) fileTicket(w http.ResponseWriter, r *http.Request, identity aut
 	if !requireScope(w, identity, "tasks:write") {
 		return
 	}
+	if s.idempotencyReplay(w, r, identity) {
+		return
+	}
 	var payload struct {
 		Project string `json:"project"`
 	}
@@ -187,22 +182,19 @@ func (s *Server) fileTicket(w http.ResponseWriter, r *http.Request, identity aut
 		s.writeError(w, http.StatusBadRequest, "invalid_json", "request body must be {project}", nil)
 		return
 	}
-	task, err := s.Store.ResolveTaskReference(r.Context(), reference)
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	destination, err := s.Store.GetProject(r.Context(), payload.Project)
-	if err != nil {
-		s.writeStoreError(w, err)
-		return
-	}
-	if !identity.CanProject(task.ProjectID) || !identity.CanProject(destination.ID) {
-		s.writeError(w, http.StatusForbidden, "forbidden", "token is not scoped to both projects", nil)
-		return
-	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		filed, err := s.Store.FileTicket(r.Context(), task.ID, destination.ID, identity.Actor.ID)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		task, err := st.ResolveTaskReference(r.Context(), reference)
+		if err != nil {
+			return 0, nil, "", err
+		}
+		destination, err := st.GetProject(r.Context(), payload.Project)
+		if err != nil {
+			return 0, nil, "", err
+		}
+		if !identity.CanProject(task.ProjectID) || !identity.CanProject(destination.ID) {
+			return 0, nil, "", store.ErrForbidden
+		}
+		filed, err := st.FileTicket(r.Context(), task.ID, destination.ID, identity.Actor.ID)
 		if err != nil {
 			return 0, nil, "", err
 		}

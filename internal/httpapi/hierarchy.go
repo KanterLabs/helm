@@ -208,8 +208,8 @@ func (s *Server) addTaskChild(w http.ResponseWriter, r *http.Request, identity a
 		s.writeError(w, http.StatusNotFound, "not_found", "task not found", nil)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, mutationErr := s.Store.SetTaskParentWithClaimOverride(r.Context(), child.ID, parent.ID, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, mutationErr := st.SetTaskParentWithClaimOverride(r.Context(), child.ID, parent.ID, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
 		if mutationErr != nil {
 			return 0, nil, "", mutationErr
 		}
@@ -247,8 +247,8 @@ func (s *Server) removeTaskChild(w http.ResponseWriter, r *http.Request, identit
 		s.writeError(w, http.StatusNotFound, "not_found", "task not found", nil)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, mutationErr := s.Store.RemoveTaskChildWithClaimOverride(r.Context(), parent.ID, child.ID, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, mutationErr := st.RemoveTaskChildWithClaimOverride(r.Context(), parent.ID, child.ID, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
 		if mutationErr != nil {
 			return 0, nil, "", mutationErr
 		}
@@ -291,8 +291,8 @@ func (s *Server) setTaskParentHTTP(w http.ResponseWriter, r *http.Request, ident
 		s.writeError(w, http.StatusNotFound, "not_found", "task not found", nil)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, mutationErr := s.Store.SetTaskParentWithClaimOverride(r.Context(), child.ID, parent.ID, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, mutationErr := st.SetTaskParentWithClaimOverride(r.Context(), child.ID, parent.ID, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
 		if mutationErr != nil {
 			return 0, nil, "", mutationErr
 		}
@@ -321,8 +321,8 @@ func (s *Server) clearTaskParentHTTP(w http.ResponseWriter, r *http.Request, ide
 		s.writeStoreErrorForIdentity(w, identity, err)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, mutationErr := s.Store.ClearTaskParentWithClaimOverride(r.Context(), child.ID, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, mutationErr := st.ClearTaskParentWithClaimOverride(r.Context(), child.ID, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
 		if mutationErr != nil {
 			return 0, nil, "", mutationErr
 		}

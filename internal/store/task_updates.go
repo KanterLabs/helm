@@ -33,7 +33,7 @@ func (s *Store) UpdateTaskWithClaimOverride(ctx context.Context, id string, inpu
 	if parentSet {
 		parentID = ""
 		if validated.ParentTaskID != nil {
-			resolved, parentErr := resolveHierarchyTask(ctx, s.DB, *validated.ParentTaskID)
+			resolved, parentErr := resolveHierarchyTask(ctx, s.sql(), *validated.ParentTaskID)
 			if parentErr != nil {
 				return Task{}, parentErr
 			}

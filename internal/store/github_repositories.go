@@ -35,7 +35,7 @@ func githubSelection(ctx context.Context, q dependencySQL, projectID string) (Gi
 	return result, rows.Err()
 }
 func (s *Store) GetGithubSelection(ctx context.Context, projectID string) (GithubSelection, error) {
-	return githubSelection(ctx, s.DB, projectID)
+	return githubSelection(ctx, s.sql(), projectID)
 }
 
 func (s *Store) UpdateGithubSelection(ctx context.Context, projectID string, repositories []GithubRepository, expected int64) (GithubSelection, error) {

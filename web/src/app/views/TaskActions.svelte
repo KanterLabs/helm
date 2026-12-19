@@ -4,7 +4,7 @@
   import { actorId } from '../../lib/state';
   import { offlineReadOnly } from '../../lib/connectivity';
   import { dependencyBlocked } from '../../lib/dependencies';
-  import { ApiError, type Task, type Column } from '../../lib/types';
+  import { ApiError, type ReviewAction, type Task, type Column } from '../../lib/types';
   import AssigneePicker from '../../lib/components/AssigneePicker.svelte';
   import { claimConflict, claimIsActive, claimOwnerLabel } from '../taskQueries';
   import { live } from '../state/live.svelte';
@@ -12,6 +12,8 @@
   import { friendlyError, toast } from '../feedback';
   import { replaceTask } from '../taskSync';
   import { openWorkTask } from '../drawer/open';
+  import { hasDecisionPanel, pendingDecision, workStatusFor } from '../../lib/workStatus';
+  import ReviewDecision from './review/ReviewDecision.svelte';
 
   let {
     task,
@@ -19,14 +21,16 @@
     review = false,
     onOpen,
     onDone,
-    onRefresh
+    onRefresh,
+    onLatest = () => undefined
   }: {
     task: Task;
     columns: Column[];
     review?: boolean;
     onOpen?: () => void;
-    onDone: (task: Task) => void;
+    onDone: (task: Task, action?: ReviewAction) => void;
     onRefresh: () => void;
+    onLatest?: (latest: Task) => void;
   } = $props();
   type Action = 'assign' | 'move' | 'claim' | 'release' | 'complete' | 'return';
   let busy = $state(false);
@@ -54,6 +58,13 @@
         ['backlog', 'ready'].includes(c.semantic_state)
     )
   );
+  // Current servers say who decides. The legacy controls below remain for
+  // retained servers that publish no work_status.
+  const status = $derived(workStatusFor(task));
+  const decides = $derived(review ? Boolean(status) : hasDecisionPanel(task));
+  // A held legacy handoff is released by its worker or converted by an
+  // administrator; it is never accepted through the generic controls.
+  const deciding = $derived(pendingDecision(task) || status?.reason === 'legacy_handoff');
   const locked = $derived(busy || foreign || conflict || Boolean(task.completed_at) || $offlineReadOnly);
 
   async function apply(action: Action) {
@@ -120,6 +131,19 @@
 </script>
 
 <div class="task-actions" aria-busy={busy}>
+  {#if decides}<ReviewDecision {task} always={review} {onDone} {onLatest} />{/if}
+  {#if deciding}
+    <div class="workspace-tools">
+      <button
+        type="button"
+        class="text-button"
+        on:click={() => {
+          onOpen?.();
+          void openWorkTask(task, null, 'details');
+        }}>Open task</button
+      >
+    </div>
+  {:else}
   {#if foreign}<p role="status">
       {claimOwnerLabel(task)} holds the current claim. Review the task when the claim ends.
     </p>{/if}
@@ -193,7 +217,7 @@
         >
       </div>
     {/if}
-    {#if review}
+    {#if review && !decides}
       <details>
         <summary>Request changes</summary>
         <label
@@ -209,6 +233,7 @@
         >
       </details>
     {/if}
+  {/if}
   {/if}
 </div>
 

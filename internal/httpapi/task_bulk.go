@@ -57,8 +57,8 @@ func (s *Server) bulkTask(w http.ResponseWriter, r *http.Request, identity auth.
 		}
 	}
 
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		batch, err := s.Store.ApplyBulkTaskMutations(r.Context(), project.ID, identity.Actor.ID, mode, mutations, !identity.IsToken && identity.Actor.Admin, agentAdmissionSession(r, identity)...)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		batch, err := st.ApplyBulkTaskMutations(r.Context(), project.ID, identity.Actor.ID, mode, mutations, !identity.IsToken && identity.Actor.Admin, agentAdmissionSession(r, identity)...)
 		if err != nil {
 			return 0, nil, "", err
 		}
@@ -142,6 +142,8 @@ func marshalBulkTaskResponse(identity auth.Identity, batch store.BulkTaskMutatio
 func bulkTaskErrorForIdentity(identity auth.Identity, err error) *bulkTaskError {
 	status, code, message, details := http.StatusInternalServerError, "internal_error", "internal server error", any(map[string]any{})
 	switch {
+	case strings.Contains(err.Error(), "work_request_pending"):
+		status, code, message = 409, "work_request_pending", "Answer or decide the open work request first."
 	case errors.Is(err, store.ErrUnmetDependencies):
 		status, code, message = http.StatusConflict, "unmet_dependencies", err.Error()
 	case errors.Is(err, store.ErrDependencyInUse):

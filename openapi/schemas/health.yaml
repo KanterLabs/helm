@@ -93,6 +93,14 @@ components:
         wal_bytes:
           type: integer
           minimum: 0
+        capacity_known:
+          type: boolean
+          description: False when the database or filesystem budget cannot be measured.
+        reusable_pages:
+          type: integer
+          minimum: 0
+        warning:
+          type: string
         page_count:
           type: integer
           minimum: 0
@@ -115,6 +123,21 @@ components:
           const: helm
         version:
           const: v1
+        agent_workflow_supported:
+          type: boolean
+          description: Understands and guards existing requests even during a rollback.
+        agent_workflow_v2:
+          type: boolean
+          description: New review and continuation submissions are enabled.
+        agent_priority_v2:
+          type: boolean
+          description: Admission supports a documented priority override.
+        configurable_capacity:
+          type: boolean
+          description: Administrators can change project limits. Saved limits apply with editing disabled.
+        atomic_task_creation:
+          type: boolean
+          description: Keyed task creation commits domain changes and replay receipts together.
         agent_work_admission:
           type: boolean
           description: Set to true when the atomic agent-work admission API is available.

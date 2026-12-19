@@ -67,8 +67,10 @@ trust boundaries. A beta branch push alone does not update installed copies.
 
    On a server with agent admission, both commands obtain and verify a live
    session fence before returning success. Begin work after that succeeds.
-   If Helm points to existing eligible work, resolve that work within scope
-   before starting another task. Capacity and claim denials leave the board
+   Read the recommendation and capacity from `select-next`. Only use
+   `--priority urgent --priority-reason "…"` for a distinct urgent request
+   ahead of lower-priority work on a supporting server. Existing ownership,
+   priority and capacity checks still apply. Capacity and claim denials leave the board
    unchanged. Keep the returned task key for progress updates. See
    [agent admission](references/agent-admission.md) for session setup, plan
    defaults and older server compatibility.
@@ -147,10 +149,12 @@ the message to the result or decision and `--next` to the next concrete
 action. Use plain `--message` only for backward compatibility when structured
 context is unavailable; that form remains a task comment.
 
-The installed lifecycle hook may refresh a claimed task's agent-work liveness
-quietly; it does not renew the claim lease. A heartbeat must not create a
-comment or activity event, and it must not stand in for a meaningful
-structured update. After a session resumes from
+New interactive claims default to 30 minutes. A heartbeat updates only
+liveness. A separate PostToolUse check can renew an active Working or
+Verifying session when ten minutes remain. Renewal needs a fresh tool event,
+a matching admission and an initial structured update. Waiting, handoff,
+startup and compaction never renew work. For a long unattended command use
+an appropriate explicit lease or revalidate before continuing. After a session resumes from
 compaction, restore the saved task mapping, inspect the safe metadata, and
 post the next meaningful checkpoint before continuing; call `resume` only when
 the task or claim actually needs reactivation (or when beginning a genuinely
@@ -270,8 +274,16 @@ python3 scripts/helm.py block \
   --operation-id "stable-session-local-id"
 ```
 
-Before ending a session, leave exactly one durable outcome: complete the task,
-block it with an actionable reason, or publish a structured `handoff` or
+On a server advertising `agent_workflow_v2`, structured handoff transfers
+control and releases the claim atomically. Use `--intent review` for a human
+decision or `--intent continuation` for fresh worker admission. Include a
+concrete `--next` and a finish condition (the admitted goal is the default).
+Stop work after transfer. On an older server, omit transfer options and follow
+`release_required` with `release --task TASK_KEY`. Preserve the operation ID
+and exact input on an ambiguous retry. See [admission and recovery](references/agent-admission.md).
+
+Before ending a session, complete the task, block it with an actionable
+reason, or publish a structured `handoff` or
 `waiting` update with the next action. A final prose message or a quiet hook
 heartbeat alone is not a handoff. Do not mark a task complete merely because
 the current chat is ending; leave safe recovery metadata for the next session
@@ -284,7 +296,13 @@ and safe continuation.
 
 ## Authentication and failures
 
-The helper reads canonical `HELM_URL`/`HELM_TOKEN` settings first. During migration it accepts `TC_ROADMAP_URL`, `TC_ROADMAP_TOKEN`, and `ROADMAP_TOKEN`, plus the existing mode-`0600` credential file at `~/.config/tc-roadmap/credentials.json`; conflicting canonical and legacy values fail closed. Read [references/authentication.md](references/authentication.md) only when configuring or troubleshooting access.
+**An explicit origin is required.** Pair `HELM_URL` with `HELM_TOKEN`, or select
+an owner-only JSON profile containing `base_url` and `token` with `HELM_CONFIG`.
+Run `config-check` offline, then `auth-check` before first use and after any
+profile switch. A switch requires fresh admission. Remove inherited
+authentication settings before selecting a file. Matching legacy aliases and
+owner-only profiles still work. See [authentication](references/authentication.md)
+for migration and diagnostics.
 
 The helper writes JSON results to stdout and sanitized errors to stderr. Treat `409` as a concurrency signal: re-read the task and preserve the other actor's work. Never paste credential values into commands, chat, task fields, logs, or source control.
 

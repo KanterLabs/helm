@@ -22,7 +22,7 @@ var (
 // LookupTicketQueue returns the ticket queue if it exists, without creating it.
 func (s *Store) LookupTicketQueue(ctx context.Context) (Project, bool, error) {
 	var id string
-	err := s.DB.QueryRowContext(ctx, `SELECT id FROM projects WHERE system_kind = ?`, SystemKindTickets).Scan(&id)
+	err := s.sql().QueryRowContext(ctx, `SELECT id FROM projects WHERE system_kind = ?`, SystemKindTickets).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Project{}, false, nil
 	}
@@ -262,7 +262,7 @@ func fileTicketLabelsTx(ctx context.Context, tx dependencySQL, taskID, projectID
 // resolveTaskAlias finds a task by a key it had before being filed.
 func (s *Store) resolveTaskAlias(ctx context.Context, reference string) (string, bool, error) {
 	var id string
-	err := s.DB.QueryRowContext(ctx, `SELECT a.task_id FROM task_number_aliases a JOIN projects p ON p.id = a.project_id
+	err := s.sql().QueryRowContext(ctx, `SELECT a.task_id FROM task_number_aliases a JOIN projects p ON p.id = a.project_id
 		WHERE lower(p.key || '-' || CAST(a.number AS TEXT)) = lower(?) LIMIT 1`, strings.TrimSpace(reference)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil

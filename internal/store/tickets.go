@@ -78,7 +78,7 @@ func insertTicketTx(ctx context.Context, tx *sql.Tx, taskID, origin, created str
 func (s *Store) populateTicket(ctx context.Context, task *Task) error {
 	var membership TicketMembership
 	var state string
-	err := s.DB.QueryRowContext(ctx, `SELECT tk.origin, tk.created_at, c.semantic_state FROM tickets tk JOIN tasks t ON t.id = tk.task_id JOIN columns c ON c.id = t.column_id WHERE tk.task_id = ?`, task.ID).Scan(&membership.Origin, &membership.CreatedAt, &state)
+	err := s.sql().QueryRowContext(ctx, `SELECT tk.origin, tk.created_at, c.semantic_state FROM tickets tk JOIN tasks t ON t.id = tk.task_id JOIN columns c ON c.id = t.column_id WHERE tk.task_id = ?`, task.ID).Scan(&membership.Origin, &membership.CreatedAt, &state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -149,7 +149,7 @@ func (s *Store) ListTickets(ctx context.Context, filter TicketFilter) ([]Task, b
 	}
 	query := `SELECT ` + taskColumns + scope + ` ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, tk.created_at, t.id LIMIT ? OFFSET ?`
 	args = append(args, limit+1, filter.Offset)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.sql().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -189,7 +189,7 @@ func (s *Store) ListTickets(ctx context.Context, filter TicketFilter) ([]Task, b
 func (s *Store) CountTickets(ctx context.Context, filter TicketFilter) (TicketCounts, error) {
 	scope, args := ticketScope(filter)
 	query := `SELECT c.semantic_state, COUNT(1), COALESCE(SUM(CASE WHEN t.assignee_id = ? THEN 1 ELSE 0 END), 0)` + scope + ` GROUP BY c.semantic_state`
-	rows, err := s.DB.QueryContext(ctx, query, append([]any{filter.ActorID}, args...)...)
+	rows, err := s.sql().QueryContext(ctx, query, append([]any{filter.ActorID}, args...)...)
 	if err != nil {
 		return TicketCounts{}, err
 	}

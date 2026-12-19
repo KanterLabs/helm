@@ -22,32 +22,113 @@ import helm_session
 
 
 
+def _handoff_intent(client: Client, args: argparse.Namespace) -> dict[str, str]:
+    fields = ("intent", "reviewer_id", "finish_condition")
+    explicit = any(getattr(args, field, None) is not None for field in fields)
+    if getattr(args, "state", None) != "handoff":
+        if explicit:
+            raise HelmError("--intent, --reviewer-id and --finish-condition require --state handoff")
+        return {}
+    if not client.supports("agent_workflow_v2"):
+        session = _agent_session_id()
+        if session and _admission_record(client.config, session, args.task).get("handoff"):
+            raise HelmError("A previous handoff is unresolved. Verify its result before using legacy progress",
+                            error_code="handoff_reconciliation_required")
+        if explicit:
+            raise HelmError("Server supports legacy handoff progress only. Omit transfer options and release separately",
+                            error_code="handoff_unavailable")
+        return {}
+    result = {"intent": getattr(args, "intent", None) or "review"}
+    for field in ("reviewer_id", "finish_condition"):
+        value = getattr(args, field, None)
+        if value is not None:
+            if not value.strip():
+                raise HelmError("Handoff fields cannot be blank")
+            result[field] = value.strip()
+    if result["intent"] == "continuation" and "reviewer_id" in result:
+        raise HelmError("--reviewer-id requires review intent")
+    # Omitted values must remain omitted on replay. The server resolves
+    # defaults from the admission inside the original submission transaction.
+    return result
+
+
+def _pending_handoff(client: Client, args: argparse.Namespace, current: dict, payload: dict,
+                     provided_id: str | None) -> tuple[dict, int]:
+    """Keep replay metadata in the private fence file, never the draft itself."""
+    session = _agent_session_id()
+    record = _admission_record(client.config, session, current["id"]) if session else {}
+    if not record:
+        return {}, current["version"]
+    draft = {key: val for key, val in payload.items() if key != "operation_id"}
+    # Save only a digest of the options. Confirmed upload IDs can be
+    # referenced on retry after the original claim has already ended.
+    for field in ("images", "attachment_ids", "captions", "commit_sha", "build", "viewport_width", "viewport_height"):
+        draft[field] = getattr(args, field, None)
+    digest = hashlib.sha256(_canonical_json(draft).encode()).hexdigest()
+    pending = record.get("handoff") or {}
+    if pending.get("digest") == digest and (not provided_id or args.operation_id == pending["operation_id"]):
+        args.operation_id = payload["operation_id"] = _validate_operation_id(pending["operation_id"])
+        if pending.get("attachment_ids"):
+            payload["attachment_ids"] = pending["attachment_ids"]
+        return record, pending["version"]
+    record["handoff"] = {"digest": digest, "operation_id": payload["operation_id"], "version": current["version"]}
+    _write_admission_record(client.config, session, record)
+    return record, current["version"]
+
+
 def cmd_progress(client: Client, args: argparse.Namespace) -> Any:
+    provided_id = getattr(args, "operation_id", None)
+    intent = _handoff_intent(client, args)
     args.operation_id = _command_operation_id(getattr(args, "operation_id", None))
     current = _task(client, args.task)
     if (getattr(args, "images", None) or getattr(args, "attachment_ids", None)) and not _structured_progress_supplied(args):
         raise HelmError("images require structured progress; supply --state or use comment")
     if _structured_progress_supplied(args):
-        if not _active_claim(current):
+        if not intent and not _active_claim(current):
             raise HelmError("structured progress requires an actively claimed task")
-        payload = _structured_progress_payload(args)
-        images = _update_images(client, args, current["id"])
+        payload = {**_structured_progress_payload(args), **intent}
+        version = current["version"]
+        record = {}
+        if intent:
+            record, version = _pending_handoff(client, args, current, payload, provided_id)
+        images = [] if payload.get("attachment_ids") else _update_images(client, args, current["id"])
         if images:
             payload["attachment_ids"] = [item["id"] for item in images]
-        path = "/tasks/" + parse.quote(str(current["id"]), safe="") + "/progress"
+            if record:
+                record["handoff"]["attachment_ids"] = payload["attachment_ids"]
+                _write_admission_record(client.config, _agent_session_id(), record)
+        path = "/tasks/" + parse.quote(str(current["id"]), safe="") + ("/handoff" if intent else "/progress")
         try:
             updated, _ = client.call(
-                "POST", path, body=payload, if_match=current["version"],
-                idempotency_key=_command_mutation_id(args.operation_id, "POST", path, payload),
+                "POST", path, body=payload, if_match=version,
+                idempotency_key=_command_mutation_id(args.operation_id, "POST", path, "" if intent else payload),
             )
         except HelmError as exc:
-            if images:
+            if payload.get("attachment_ids"):
                 raise AttachmentError(str(exc), payload["attachment_ids"], args.operation_id) from None
             raise
         if not isinstance(updated, dict) or not isinstance(updated.get("version"), int):
             raise HelmError("Helm returned an unexpected updated task")
+        if intent:
+            request_info = (updated.get("work_status") or {}).get("request") or {}
+            if updated.get("id") != current["id"] or request_info.get("kind") != intent["intent"]:
+                raise HelmError(f"Cannot verify handoff. Reconcile operation {args.operation_id} before continuing",
+                                error_code="handoff_reconciliation_required")
+        result = {"task": updated, "operation_id": args.operation_id}
+        if payload["state"] == "handoff":
+            held = bool(updated.get("claimed_by"))
+            result.update(intent=intent.get("intent", "legacy"), release_required=held)
+            if held:
+                result["next_action"] = "Claim remains held. Run release --task " + str(updated.get("key") or current["id"])
+            elif intent:
+                if not current.get("claimed_by") or current["version"] == version:
+                    _clear_matching_session(current)
+                if record:
+                    record.pop("handoff", None)
+                    _write_admission_record(client.config, _agent_session_id(), record)
+                return result
         _record_session_progress(updated, current, payload)
-        return {"task": updated, "operation_id": args.operation_id}
+        return result
     message = _progress_message(args)
     path = "/tasks/" + parse.quote(str(current["id"]), safe="") + "/comments"
     comment_body = {"body": message}
@@ -224,5 +305,3 @@ def cmd_config_check(client: Client, _args: argparse.Namespace) -> dict[str, Any
         "application_token_present": bool(config.token),
         "cloudflare_pair_present": bool(config.cf_access_client_id and config.cf_access_client_secret),
     }
-
-

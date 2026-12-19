@@ -1,6 +1,7 @@
 // Public domain types facade. Keep existing application imports stable.
 export * from './types/core';
 export * from './types/tasks';
+export * from './types/workStatus';
 export * from './types/search';
 export * from './types/intelligence';
 export * from './types/releases';

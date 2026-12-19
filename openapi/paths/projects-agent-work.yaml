@@ -8,8 +8,12 @@ paths:
       description: |
         Requires an agent bearer token with tasks:write and tasks:claim in the project.
         A new card, board placement, claim, execution fence, and receipt commit together.
-        A new card is refused when there is a matching open title or eligible Ready or
-        recoverable Active work. Resume takes an explicit project-local task key or ID.
+        An open title match or actionable owned task prevents a new start.
+        When agent_priority_v2 is enabled, only an urgent request with a nonblank
+        priority_reason may pass lower-priority alternatives. Backlog entry and
+        fresh agent-created Ready captures use the same policy. Human-assigned
+        Ready work retains explicit resume. New placements require a project slot.
+        Explicit Active recovery consumes no slot. Resume takes a project-local key or ID.
         An exact retry returns the original receipt, which may describe an expired
         admission. Read the current admission before starting or continuing execution.
       tags: [Agents, Tasks]
@@ -92,9 +96,10 @@ paths:
       summary: Find existing work eligible for agent admission
       description: |
         Advisory project-local Ready and recoverable Active tasks for the
-        authenticated agent, ordered by ownership, state, priority, and task
-        number. Completed, blocked, archived, assigned-to-others and held tasks
-        are excluded. Unmet prerequisites prevent admission. Requires
+        authenticated agent. Under agent_priority_v2, actionable owned tasks take
+        precedence, followed by priority, Active recovery and stable task number.
+        Completed, blocked, archived, assigned-to-others and held tasks are excluded.
+        Unmet prerequisites and pending decisions prevent admission. Requires
         tasks:read, tasks:write and tasks:claim. Use the admission endpoint to
         obtain an execution fence for an explicit choice.
       tags: [Agents, Tasks]

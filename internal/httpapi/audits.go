@@ -154,8 +154,8 @@ func (s *Server) audits(w http.ResponseWriter, r *http.Request, identity auth.Id
 	if payload.Status != nil {
 		input.Status = *payload.Status
 	}
-	s.mutationRateOnly(w, r, identity, func() (int, []byte, string, error) {
-		run, err := s.Store.CreateAuditRun(r.Context(), projectID, identity.Actor.ID, input)
+	s.mutationRateOnly(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		run, err := st.CreateAuditRun(r.Context(), projectID, identity.Actor.ID, input)
 		if err != nil {
 			return 0, nil, "", err
 		}
@@ -237,8 +237,8 @@ func (s *Server) auditFinalize(w http.ResponseWriter, r *http.Request, identity 
 		s.writeStoreError(w, &store.Error{Kind: store.ErrInvalid, Message: "status must be complete, partial, or failed"})
 		return
 	}
-	s.mutationRateOnly(w, r, identity, func() (int, []byte, string, error) {
-		finalized, err := s.Store.FinalizeAuditRun(r.Context(), auditID, strings.TrimSpace(*payload.Status), identity.Actor.ID)
+	s.mutationRateOnly(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		finalized, err := st.FinalizeAuditRun(r.Context(), auditID, strings.TrimSpace(*payload.Status), identity.Actor.ID)
 		if err != nil {
 			return 0, nil, "", err
 		}

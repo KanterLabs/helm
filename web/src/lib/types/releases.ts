@@ -96,6 +96,7 @@ export type ReleaseQueueDisposition =
   | 'completed'
   | 'owned'
   | 'claimable'
+  | 'unavailable'
   | 'dependency_blocked'
   | 'manually_blocked'
   | 'claimed_elsewhere'
@@ -106,6 +107,8 @@ export interface ReleaseQueueItem {
   task: ReleaseQueueTaskReference;
   relationship: ReleaseQueueRelationship;
   disposition: ReleaseQueueDisposition;
+  reason?: string;
+  unlocks_urgent?: boolean;
   blocked_by: ReleaseQueueBlocker[];
 }
 
@@ -122,6 +125,7 @@ export interface ReleaseQueueSummary {
   required: number;
   completed: number;
   claimable: number;
+  unavailable?: number;
   owned: number;
   dependency_blocked: number;
   manually_blocked: number;

@@ -101,8 +101,8 @@ func (s *Server) addTaskChecklistItem(w http.ResponseWriter, r *http.Request, id
 		writeChecklistInputError(w, err)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, err := s.Store.AddTaskChecklistItemWithClaimOverride(r.Context(), task.ID, input, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, err := st.AddTaskChecklistItemWithClaimOverride(r.Context(), task.ID, input, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
 		if err != nil {
 			return 0, nil, "", err
 		}
@@ -141,8 +141,8 @@ func (s *Server) updateTaskChecklistItem(w http.ResponseWriter, r *http.Request,
 		writeChecklistInputError(w, err)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, err := s.Store.UpdateTaskChecklistItemWithClaimOverride(r.Context(), task.ID, itemReference, input, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, err := st.UpdateTaskChecklistItemWithClaimOverride(r.Context(), task.ID, itemReference, input, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
 		if err != nil {
 			return 0, nil, "", err
 		}
@@ -175,8 +175,8 @@ func (s *Server) deleteTaskChecklistItem(w http.ResponseWriter, r *http.Request,
 		s.writeStoreErrorForIdentity(w, identity, err)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, err := s.Store.DeleteTaskChecklistItemWithClaimOverride(r.Context(), task.ID, itemReference, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, err := st.DeleteTaskChecklistItemWithClaimOverride(r.Context(), task.ID, itemReference, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
 		if err != nil {
 			return 0, nil, "", err
 		}
@@ -214,8 +214,8 @@ func (s *Server) taskChecklistReorder(w http.ResponseWriter, r *http.Request, id
 		writeChecklistInputError(w, err)
 		return
 	}
-	s.mutation(w, r, identity, func() (int, []byte, string, error) {
-		updated, err := s.Store.ReorderTaskChecklistWithClaimOverride(r.Context(), task.ID, input, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
+	s.mutation(w, r, identity, func(st *store.Store) (int, []byte, string, error) {
+		updated, err := st.ReorderTaskChecklistWithClaimOverride(r.Context(), task.ID, input, version, identity.Actor.ID, !identity.IsToken && identity.Actor.Admin)
 		if err != nil {
 			return 0, nil, "", err
 		}

@@ -2,6 +2,7 @@
 import json
 
 from rollback_policy import FLOOR_KEY, MINIMUM, PolicyError
+from rollback_preflight import IncompatibleWriter, image_floor
 
 
 def coordinates(current):
@@ -39,6 +40,13 @@ def transition(controller):
         c.evidence['status'] = 'already-current'
         c.save()
         return
+    try:
+        c.evidence['writer_preflight'] = image_floor(pair['image'], c.policy.candidate['image'],
+                                                    c.policy.recovery['image'], c.image_probe)
+    except IncompatibleWriter as exc:
+        raise PolicyError(str(exc)) from None
+    if c.preflight() != previous:
+        raise PolicyError('configured release changed during writer preflight')
     c.evidence['status'] = 'stopping'
     c.save()
     try:

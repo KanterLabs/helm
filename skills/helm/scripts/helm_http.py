@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from http.client import HTTPException
 import hashlib
 import json
 import math
@@ -19,6 +20,7 @@ from typing import Any
 from urllib import error, parse, request
 
 import helm_session
+from helm_config import MAX_TRANSIENT_RETRIES
 
 
 
@@ -27,20 +29,57 @@ class _NoRedirect(request.HTTPRedirectHandler):
         return None
 
 
+def _origin_opener(config: Config):
+    """HTTP loopback is trusted only for a direct connection."""
+    if parse.urlsplit(config.base_url).hostname in {"127.0.0.1", "localhost", "::1"}:
+        return request.build_opener(request.ProxyHandler({}), _NoRedirect)
+    return request.build_opener(_NoRedirect)
+
+
 class Client:
-    def __init__(self, config: Config, *, agent_session_id: str = "") -> None:
+    def __init__(self, config: Config, *, agent_session_id: str = "", timeout: float = 15,
+                 retries: int = MAX_TRANSIENT_RETRIES) -> None:
         self.config = config
         self.agent_session_id = agent_session_id
+        self._capabilities = None
+        self.timeout = timeout
+        self.retries = retries
 
-    def agent_work_admission(self) -> bool:
+    def capabilities(self) -> dict[str, Any]:
+        if self._capabilities is not None:
+            return self._capabilities
         payload, _ = self.call("GET", "/")
         if not isinstance(payload, dict) or payload.get("name") != "helm" or payload.get("version") != "v1":
             raise HelmError("Helm returned an unexpected API discovery response")
+        self._capabilities = payload
+        return payload
+
+    def supports(self, capability: str) -> bool:
+        advertised = self.capabilities().get(capability, False)
+        if type(advertised) is not bool:
+            raise HelmError("Helm advertised an invalid capability. Verify the server version")
+        return advertised
+
+    def agent_work_admission(self) -> bool:
+        payload = self.capabilities()
         if "agent_work_admission" not in payload:
             return False
         if payload["agent_work_admission"] is not True:
             raise HelmError("Helm advertised an unsupported agent admission capability", error_code="admission_unavailable")
         return True
+
+    def task_headers(self, method: str, path: str) -> dict[str, str]:
+        """Send authority only on writes to the exact admitted task."""
+        if method.upper() not in {"POST", "PUT", "PATCH", "DELETE"}:
+            return {}
+        parts = parse.urlsplit(path).path.split("/")
+        if len(parts) < 3 or parts[:2] != ["", "tasks"]:
+            return {}
+        session = self.agent_session_id or _agent_session_id()
+        if not session:
+            return {}
+        fence = _read_agent_fence(self.config, session, parse.unquote(parts[2]))
+        return {"X-Helm-Agent-Session": session, "X-Helm-Agent-Fence": fence} if fence else {}
 
     @staticmethod
     def _retry_safe(method: str, path: str, idempotency_key: str | None) -> bool:
@@ -96,19 +135,18 @@ class Client:
             data = json.dumps(body, separators=(",", ":")).encode("utf-8")
         target = self.config.base_url + "/api/v1" + path
         retry_safe = self._retry_safe(method, path, idempotency_key)
-        agent_session_id = ""
-        agent_fence = ""
-        parts = path.split("/")
-        fenced_task = len(parts) == 3 and method.upper() in {"PATCH", "DELETE"}
-        fenced_action = len(parts) == 4 and method.upper() == "POST" and parts[-1] in {
-            "progress", "heartbeat", "renew", "release", "complete", "block", "triage", "resolve",
-        }
-        if (fenced_task or fenced_action) and parts[1] == "tasks":
-            agent_session_id = self.agent_session_id or _agent_session_id()
-            if agent_session_id:
-                reference = parse.unquote(parts[2])
-                agent_fence = _read_agent_fence(self.config, agent_session_id, reference)
-        for attempt in range(MAX_TRANSIENT_RETRIES + 1):
+        # A lost reply after a commit is different from a transient HTTP
+        # rejection. Only verified atomic endpoints can replay ambiguous writes.
+        caps = self._capabilities or {}
+        retry_disconnect = method.upper() == "GET" or (
+            method.upper() == "POST" and (
+                path.endswith("/agent-work/admit") and caps.get("agent_work_admission") is True
+                or path.endswith("/handoff") and caps.get("agent_workflow_v2") is True
+                or path.endswith("/tasks") and caps.get("atomic_task_creation") is True
+            )
+        )
+        task_headers = self.task_headers(method, path)
+        for attempt in range(self.retries + 1):
             headers = {
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.config.token}",
@@ -123,12 +161,10 @@ class Client:
                 headers["If-Match"] = f'"v{if_match}"'
             if idempotency_key:
                 headers["Idempotency-Key"] = idempotency_key
-            if agent_fence:
-                headers["X-Helm-Agent-Session"] = agent_session_id
-                headers["X-Helm-Agent-Fence"] = agent_fence
+            headers.update(task_headers)
             req = request.Request(target, method=method, headers=headers, data=data)
             try:
-                with request.build_opener(_NoRedirect).open(req, timeout=15) as response:
+                with _origin_opener(self.config).open(req, timeout=self.timeout) as response:
                     raw = response.read(MAX_RESPONSE_BYTES + 1)
                     response_headers = {key.lower(): value for key, value in response.headers.items()}
             except error.HTTPError as exc:
@@ -141,30 +177,58 @@ class Client:
                     raw = exc.read(MAX_RESPONSE_BYTES + 1)
                 finally:
                     exc.close()
-                if exc.code in {429, 503} and retry_safe and attempt < MAX_TRANSIENT_RETRIES:
+                if exc.code in {429, 503} and retry_safe and attempt < self.retries:
                     time.sleep(self._retry_delay(response_headers, attempt))
                     continue
                 message, error_code = _error_details(raw)
-                message = _redact_secrets(
-                    message,
-                    (self.config.token, self.config.cf_access_client_id, self.config.cf_access_client_secret, agent_fence),
-                )
+                secrets = (self.config.token, self.config.cf_access_client_id, self.config.cf_access_client_secret, *task_headers.values())
+                message = _redact_secrets(message, secrets)
+                retry = response_headers.get("retry-after")
                 raise HelmError(
                     f"Helm returned HTTP {exc.code}: {message}",
                     status_code=exc.code,
-                    error_code=error_code,
-                    retry_after=response_headers.get("retry-after"),
+                    error_code=_redact_secrets(error_code, secrets),
+                    retry_after=_redact_secrets(retry, secrets) if retry else None,
+                    details=_work_error_details(raw, secrets) if exc.code == 409 else None,
                 ) from exc
-            except (error.URLError, TimeoutError, OSError) as exc:
-                raise HelmError(f"cannot reach Helm: {type(exc).__name__}") from exc
+            except (error.URLError, TimeoutError, OSError, HTTPException) as exc:
+                if retry_disconnect and retry_safe and attempt < self.retries:
+                    time.sleep(self._retry_delay({}, attempt))
+                    continue
+                raise HelmError(f"cannot reach Helm: {type(exc).__name__}", error_code="transport_error") from exc
             if len(raw) > MAX_RESPONSE_BYTES:
                 raise HelmError("Helm response exceeded the safe size limit")
             if not raw:
                 return None, response_headers
             try:
                 return json.loads(raw), response_headers
-            except json.JSONDecodeError as exc:
+            except (json.JSONDecodeError, UnicodeError) as exc:
                 raise HelmError("Helm returned a non-JSON response") from exc
+
+
+def _work_error_details(raw: bytes, secrets: tuple[str, ...]) -> dict[str, Any]:
+    """Only bounded, scoped recovery fields are safe for diagnostics."""
+    try:
+        details = json.loads(raw[:MAX_RESPONSE_BYTES])["error"]["details"]
+    except (ValueError, TypeError, KeyError):
+        return {}
+    if not isinstance(details, dict):
+        return {}
+    safe = {k: v for k, v in details.items() if k in {"active_count", "limit", "exits_needed", "free_slots"}
+            and type(v) is int and 0 <= v <= 2**31}
+    for field in ("priority", "recommendation"):
+        value = details.get(field)
+        if isinstance(value, str) and re.fullmatch(r"[a-z_]{1,64}", value):
+            safe[field] = _redact_secrets(value, secrets)
+    keys = details.get("task_keys")
+    if isinstance(keys, list):
+        safe["task_keys"] = [_redact_secrets(key, secrets) for key in keys[:20]
+                             if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}-[0-9]{1,20}", key)]
+    if "active_count" in safe and "limit" in safe:
+        safe.update(_capacity_summary(safe["active_count"], safe["limit"]))
+    elif safe.get("task_keys"):
+        safe["next_action"] = "Inspect the suggested tasks with select-next. Resume only matching work."
+    return safe
 
 
 def _error_message(raw: bytes) -> str:
@@ -174,7 +238,7 @@ def _error_message(raw: bytes) -> str:
 def _error_details(raw: bytes) -> tuple[str, str]:
     try:
         payload = json.loads(raw[:MAX_RESPONSE_BYTES])
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, UnicodeError):
         return "request failed", ""
     if isinstance(payload, dict):
         error_value = payload.get("error")
@@ -209,5 +273,3 @@ def _safe_error_for_client(exc: HelmError, client: Client) -> dict[str, Any]:
         if isinstance(value, str):
             payload[field] = _redact_secrets(value, secrets)[:300 if field == "message" else 120]
     return payload
-
-

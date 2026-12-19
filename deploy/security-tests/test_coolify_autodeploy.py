@@ -128,6 +128,7 @@ class AutodeployTest(unittest.TestCase):
         config = autodeploy.Config.from_env(environ(self.tmp.name, **overrides))
         deployer = autodeploy.Deployer(config, transport=self.coolify,
                                        monotonic=self.clock.monotonic, sleep=self.clock.sleep)
+        deployer.image_probe = lambda _: 'latest_schema_version=45\nmigration_digest=' + 'a' * 64 + '\n'
         try:
             deployer.deploy()
             return deployer.evidence, None
@@ -296,6 +297,7 @@ class AutodeployTest(unittest.TestCase):
         self.coolify_call = flaky
         config = autodeploy.Config.from_env(environ(self.tmp.name))
         deployer = autodeploy.Deployer(config, transport=flaky, monotonic=self.clock.monotonic, sleep=self.clock.sleep)
+        deployer.image_probe = lambda _: 'latest_schema_version=45\nmigration_digest=' + 'a' * 64 + '\n'
         with self.assertRaises(autodeploy.DeployError):
             deployer.deploy()
         self.assertNotEqual(deployer.evidence["status"], "deployed")

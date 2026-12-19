@@ -13,6 +13,8 @@ import (
 
 type Store struct {
 	DB *sql.DB
+	// writer is only set on a request-scoped store. Do not copy a live Store.
+	writer *mutationWriter
 	// activitySignal is the process's one neglect-signal projector, if any;
 	// committed write transactions wake it (store_transactions.go).
 	activitySignal atomic.Pointer[TaskActivitySignalProjector]
@@ -87,8 +89,7 @@ func scanProject(scanner interface{ Scan(...any) error }, includeCounts bool) (P
 	var favorite int
 	fields := []any{&p.ID, &p.Key, &p.Slug, &p.Name, &p.Description, &p.Color, &favorite, &archived, &p.ChecklistCompletionPolicy, &p.CreatedAt, &p.UpdatedAt, &p.Version, &p.SystemKind}
 	if includeCounts {
-		fields = append(fields, &p.TaskCount, &p.CompletedCount, &p.ColumnCount, &p.OverdueTaskCount, &p.ActiveTaskCount)
-		p.ActiveTaskLimit = ProjectActiveTaskLimit
+		fields = append(fields, &p.TaskCount, &p.CompletedCount, &p.ColumnCount, &p.OverdueTaskCount, &p.ActiveTaskCount, &p.ActiveTaskLimit)
 	}
 	if err := scanner.Scan(fields...); err != nil {
 		return Project{}, err

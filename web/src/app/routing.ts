@@ -68,6 +68,15 @@ export async function openTaskFromRoute(
   await openTask(task, route.intent);
 }
 
+/** /my-work?review=<task> is the link a work request alert opens. */
+export function applyReviewRoute() {
+  const review = new URL(window.location.href).searchParams.get('review');
+  if (!review) return;
+  myWork.panel = 'review';
+  myWork.reviewProject = '';
+  myWork.reviewFocus = review;
+}
+
 export function navigate(path: string, replace = false) {
   if (`${window.location.pathname}${window.location.search}` !== path) {
     dialogs.dialogFocusRestoreRequest += 1;
@@ -309,7 +318,10 @@ export function handlePopState() {
     } else if (project) void selectProject(project, false, new URL(window.location.href).searchParams.get('release') || 'all');
     return;
   }
-  if (/^\/my-work\/?$/.test(window.location.pathname)) void setView('my-work', false);
+  if (/^\/my-work\/?$/.test(window.location.pathname)) {
+    applyReviewRoute();
+    void setView('my-work', false);
+  }
   else if (/^\/search\/?$/.test(window.location.pathname)) {
     applySearchRouteFilters(new URL(window.location.href).searchParams);
     void setView('search', false);

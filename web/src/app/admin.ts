@@ -1,5 +1,6 @@
 // Project administration: metadata, columns and confirmations.
 import { api } from '../lib/api';
+import { capacitySummary } from '../lib/capacity';
 import type { Column, Project } from '../lib/types';
 import { rememberDialogFocus, restoreDialogFocus } from './dialogs';
 import { friendlyError, toast } from './feedback';
@@ -15,6 +16,8 @@ export function setAdminProjectDraft(project: Project) {
   admin.adminProjectDescription = project.description || '';
   admin.adminProjectColor = project.color || '#64748b';
   admin.adminChecklistPolicy = project.checklist_completion_policy || 'warn';
+  admin.activeLimit = project.active_task_limit;
+  admin.capacityReason = '';
 }
 
 export async function loadAdminColumns(projectId = admin.adminProjectId) {
@@ -73,7 +76,9 @@ export function replaceAdminProject(updated: Project) {
 
 export async function saveAdminProject() {
   const current = admin.adminProjects.find((project) => project.id === admin.adminProjectId);
-  if (!current || !admin.adminProjectName.trim()) return;
+  if (!current || admin.limitInvalid || !admin.adminProjectName.trim()) return;
+  const generation = session.sessionGeneration;
+  const proposal = admin.limitChanged ? { active_task_limit: admin.activeLimit, capacity_reason: admin.capacityReason.trim() } : undefined;
   admin.adminSaving = true;
   admin.adminError = '';
   try {
@@ -81,13 +86,24 @@ export async function saveAdminProject() {
       name: admin.adminProjectName.trim(),
       description: admin.adminProjectDescription.trim(),
       color: admin.adminProjectColor,
-      checklist_completion_policy: admin.adminChecklistPolicy
+      checklist_completion_policy: admin.adminChecklistPolicy,
+      ...proposal
     }, current.version);
     replaceAdminProject(updated);
     toast('success', `${updated.name} settings saved.`);
   } catch (error) {
-    admin.adminError = friendlyError(error, 'The project settings could not be saved. Refresh and try again.');
+    if (generation !== session.sessionGeneration) return;
     await loadProjectAdmin();
+    // Never leave a stale confirmation over a newly loaded project version.
+    // Preserve the proposed limit and reason for a fresh, explicit preview.
+    if (proposal && generation === session.sessionGeneration && current.id === admin.adminProjectId) {
+      if (admin.adminProject?.capacity_configurable) {
+        admin.activeLimit = proposal.active_task_limit;
+        admin.capacityReason = proposal.capacity_reason;
+      }
+      admin.adminConfirmation = null;
+      restoreDialogFocus();
+    }
     throw error;
   } finally {
     admin.adminSaving = false;
@@ -95,12 +111,26 @@ export async function saveAdminProject() {
 }
 
 export function confirmAdminProjectSave() {
-  if (!admin.adminProject || !admin.adminProjectName.trim()) return;
+  if (!admin.adminProject || admin.limitInvalid || !admin.adminProjectName.trim()) return;
+  const project = admin.adminProject;
+  const generation = session.sessionGeneration;
+  const limit = admin.activeLimit;
+  const reason = admin.capacityReason;
+  const capacity = admin.limitChanged && admin.activeLimit
+    ? `In Progress limit ${project.active_task_limit} → ${admin.activeLimit}. ${capacitySummary(project.active_task_count ?? 0, admin.activeLimit)}. All current cards stay in place. Reason for the change is “${admin.capacityReason.trim()}”. `
+    : '';
   showAdminConfirmation({
     title: `Save ${admin.adminProjectName.trim()} settings?`,
-    message: 'This updates the project name, description, accent color, and checklist completion policy. The stable project key and URL stay unchanged unless you edit them through the API.',
+    message: capacity + 'This updates the project name, description, accent color, and checklist completion policy. The stable project key and URL stay unchanged unless you edit them through the API.',
     confirmLabel: 'Save project',
-    action: saveAdminProject
+    action: async () => {
+      if (generation !== session.sessionGeneration || project.id !== admin.adminProject?.id ||
+          project.version !== admin.adminProject.version || limit !== admin.activeLimit || reason !== admin.capacityReason) {
+        cancelAdminConfirmation();
+        throw new Error('The project changed. Review the new settings before saving.');
+      }
+      await saveAdminProject();
+    }
   });
 }
 

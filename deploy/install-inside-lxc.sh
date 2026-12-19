@@ -442,7 +442,7 @@ validate_release_env "$RELEASE_DIR/roadmap.env" "$SHA"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install --yes --no-install-recommends bubblewrap ca-certificates curl nftables sqlite3 unattended-upgrades
+apt-get install --yes --no-install-recommends bubblewrap ca-certificates curl nftables python3 sqlite3 unattended-upgrades
 apt-get clean
 rm -rf -- /var/lib/apt/lists/*
 
@@ -876,6 +876,9 @@ restore_previous() {
 	fi
 	stop_unit roadmap.service || return 1
 	stop_unit helm.service || return 1
+	# The replacement may already have migrated the database before failing
+	# readiness. Check the retained binary before restoring its configuration.
+	"$RELEASE_DIR/roadmap-rollback.sh" --check-writer "$previous_sha" || return 1
 	install_release_env "$previous_target" "$previous_sha" || return 1
 	atomic_switch "$previous_target" || return 1
 	if (( previous_profile != 0 )); then

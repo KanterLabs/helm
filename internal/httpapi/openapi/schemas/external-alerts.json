@@ -1,0 +1,267 @@
+{
+  "components": {
+    "schemas": {
+      "ExternalAlertChannel": {
+        "type": "object",
+        "required": [
+          "state",
+          "destination",
+          "consent_version",
+          "payload_fields",
+          "synthetic"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "disabled",
+              "misconfigured",
+              "active",
+              "paused"
+            ],
+            "description": "Only `active` sends. `misconfigured` means the operator enabled the channel with an invalid setting."
+          },
+          "destination": {
+            "type": "string",
+            "description": "Host of the operator-configured destination. Never the full URL."
+          },
+          "consent_version": {
+            "type": "integer"
+          },
+          "payload_fields": {
+            "type": "array",
+            "description": "Every field an alert carries. No task, project or personal data is among them.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "synthetic": {
+            "type": "boolean",
+            "description": "True when the destination is a loopback test provider."
+          },
+          "provider_idempotent": {
+            "type": "boolean",
+            "description": "Administrators only. Whether the provider discards a repeated delivery key."
+          },
+          "max_attempts": {
+            "type": "integer",
+            "description": "Administrators only."
+          },
+          "problem": {
+            "type": "string",
+            "description": "Administrators only. Fixed wording for the invalid setting; never a setting value."
+          }
+        }
+      },
+      "ExternalAlertSubscription": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "consent_version",
+          "consented_at",
+          "updated_at",
+          "destination_current"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Opaque grant ID. Renewing consent replaces this ID and invalidates earlier queued deliveries."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused"
+            ]
+          },
+          "consent_version": {
+            "type": "integer"
+          },
+          "consented_at": {
+            "description": "Time consent was granted. A pause or resume leaves this value unchanged.",
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "destination_current": {
+            "type": "boolean",
+            "description": "False while the channel is off or when the terms or destination have changed. Changes require renewed consent."
+          }
+        }
+      },
+      "ExternalAlertSubscriptionStatus": {
+        "type": "object",
+        "required": [
+          "available",
+          "channel",
+          "subscription"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/ExternalAlertChannel"
+          },
+          "subscription": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExternalAlertSubscription"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ExternalAlertOutcome": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "delayed",
+          "sending",
+          "delivered",
+          "suppressed",
+          "uncertain",
+          "exhausted"
+        ],
+        "description": "`delayed` is waiting for a retry. `suppressed` was deliberately not\nsent. `uncertain` may or may not have reached the provider.\n`exhausted` failed permanently or used all five attempts.\n"
+      },
+      "ExternalAlertDelivery": {
+        "type": "object",
+        "required": [
+          "id",
+          "outcome",
+          "reason",
+          "attempts",
+          "max_attempts",
+          "recipient_name",
+          "retryable",
+          "duplicate_risk",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ExternalAlertOutcome"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Empty, or one of unsubscribed, subscription_paused,\ndestination_changed, consent_changed, consent_outdated, access_revoked,\ncategory_muted, target_unavailable, request_resolved,\nprovider_unreachable, provider_unavailable, provider_no_response,\nprovider_rejected, retries_exhausted, ambiguous_response,\nowner_lost_after_send.\n"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "max_attempts": {
+            "type": "integer"
+          },
+          "next_attempt_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "last_status": {
+            "type": "integer"
+          },
+          "recipient_name": {
+            "type": "string"
+          },
+          "task_key": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "duplicate_risk": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "finished_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "ExternalAlertOverview": {
+        "type": "object",
+        "required": [
+          "channel",
+          "counts",
+          "subscriptions",
+          "oldest_waiting_seconds",
+          "audit"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ExternalAlertChannel"
+          },
+          "counts": {
+            "type": "object",
+            "description": "Deliveries by outcome.",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "subscriptions": {
+            "type": "integer"
+          },
+          "oldest_waiting_seconds": {
+            "type": "integer"
+          },
+          "audit": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "action",
+                "actor_name",
+                "detail",
+                "created_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "channel.pause",
+                    "channel.resume",
+                    "delivery.retry",
+                    "subscription.consent",
+                    "subscription.pause",
+                    "subscription.resume",
+                    "subscription.remove"
+                  ]
+                },
+                "actor_name": {
+                  "type": "string"
+                },
+                "delivery_id": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "$ref": "#/components/schemas/Timestamp"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
