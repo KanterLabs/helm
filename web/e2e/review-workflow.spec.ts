@@ -44,6 +44,8 @@ test('J06 the bell item for a request opens its decision, once per occurrence', 
   await page.locator(`[data-notification-open="${alert.id}"]`).click();
   await expect(page).toHaveURL(new RegExp(`/my-work\\?review=${task.id}$`));
   await expect(decision(page, task)).toContainText('Review requested');
+  await expect(page.locator('#notifications-panel'), 'the inbox must not cover the requested decision').toBeHidden();
+  await decision(page, task).getByRole('button', { name: 'Accept and complete' }).click({ trial: true });
   await noSidewaysScroll(page);
   await attachScreenshot(info, page, 'j06-bell-route-phone.png');
   await attachCapture(info, 'j06-bell.json', { alerts_for_request: (await mine()).length, state: shape(task) });

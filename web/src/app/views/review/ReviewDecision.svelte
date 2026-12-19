@@ -291,7 +291,7 @@
       </p>
     {/if}
 
-    {#if status.reason === 'legacy_handoff' && !actions.length}
+    {#if status.reason === 'legacy_handoff' && status.claim_generation && !actions.length}
       <p class="meta">
         The worker still holds this claim. It can release the claim, or an administrator can convert this handoff into a
         review.

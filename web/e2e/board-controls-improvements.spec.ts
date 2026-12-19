@@ -215,7 +215,10 @@ test('filter count, disabled reasons and clear all preserve real board criteria'
   await page.keyboard.press('Enter');
   await expect(first).toBeFocused();
   await expect(menu(page, state.moving)).toBeVisible();
-  expect(await tasksFor(request, state.project)).toEqual(unchanged);
+  // Read time advances even when the disabled action leaves every card intact.
+  expect(await tasksFor(request, state.project)).toEqual(unchanged.map((task) => ({
+    ...task, work_status: { ...task.work_status, server_time: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) }
+  })));
   await page.keyboard.press('Escape');
   await filtersTrigger.click();
   await panel.getByRole('button', { name: 'Clear all', exact: true }).click();

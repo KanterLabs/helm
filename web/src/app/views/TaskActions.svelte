@@ -41,7 +41,7 @@
   let column = $state('');
   const handoff = $derived(
     review &&
-      task.agent_work?.state === 'handoff' &&
+      task.agent_work?.state === 'handoff' && task.agent_work.action_needed !== false &&
       columns.find((c) => c.id === task.column_id)?.semantic_state !== 'blocked'
   );
   const blocked = $derived(dependencyBlocked(task));
@@ -58,13 +58,14 @@
         ['backlog', 'ready'].includes(c.semantic_state)
     )
   );
-  // Current servers say who decides. The legacy controls below remain for
-  // retained servers that publish no work_status.
+  // Only a durable request uses the versioned decision endpoint. An
+  // ordinary card can still be returned with feedback through Block.
   const status = $derived(workStatusFor(task));
   const decides = $derived(review ? Boolean(status) : hasDecisionPanel(task));
   // A held legacy handoff is released by its worker or converted by an
   // administrator; it is never accepted through the generic controls.
-  const deciding = $derived(pendingDecision(task) || status?.reason === 'legacy_handoff');
+  const held = $derived(status?.reason === 'legacy_handoff' && Boolean(status.claim_generation));
+  const deciding = $derived(pendingDecision(task) || held);
   const locked = $derived(busy || foreign || conflict || Boolean(task.completed_at) || $offlineReadOnly);
 
   async function apply(action: Action) {
@@ -133,6 +134,12 @@
 <div class="task-actions" aria-busy={busy}>
   {#if decides}<ReviewDecision {task} always={review} {onDone} {onLatest} />{/if}
   {#if deciding}
+    {#if held && claimed && !foreign}
+      {#if error}<p role="alert">{error}
+        {#if conflict}<button type="button" class="text-button" on:click={onRefresh}>Reload task</button>{/if}
+      </p>{/if}
+      <button type="button" class="button quiet-button" disabled={locked} on:click={() => apply('release')}>Release claim</button>
+    {/if}
     <div class="workspace-tools">
       <button
         type="button"
@@ -217,7 +224,7 @@
         >
       </div>
     {/if}
-    {#if review && !decides}
+    {#if review && !status?.request}
       <details>
         <summary>Request changes</summary>
         <label

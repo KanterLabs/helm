@@ -185,7 +185,7 @@ def run(stages, baseline, candidate, scratch, *, tasks, samples, control):
 
     def fixture():
         with seed.serve(baseline, label='perf-seed') as url:
-            world.populate(url, 'baseline', tasks=tasks)
+            world.populate(url, 'baseline', tasks=tasks, review_page=True)
             world.agent_pool(POOL)
         lanes = {}
         for name in ('baseline', 'control', 'candidate'):
@@ -208,10 +208,17 @@ def run(stages, baseline, candidate, scratch, *, tasks, samples, control):
             sides = {name: Side(name, world, stack.enter_context(
                 lanes[name].serve(binary, workflow=gate, label=f'perf-{name}')))
                 for name, (binary, gate) in builds.items()}
+            # A byte-identical database alone is insufficient. Main omits
+            # a Ready card with an unmet prerequisite from an empty queue.
+            pages = {name: [row['id'] for row in side.review_queue(0).expect(200)['data']]
+                     for name, side in sides.items()}
+            assert world.ids['second'] in pages['baseline'], 'the blocked dependent is missing from the queue'
+            assert all(page == pages['baseline'] for page in pages.values()), 'review pages differ between builds'
             report = {'builds': {'baseline': 'main baseline', 'control': 'main baseline, second server and copy',
                                  **({} if control else {'candidate': 'candidate with HELM_AGENT_WORKFLOW_V2=true'})},
                       'settings': {'server_gomaxprocs': os.environ.get('HELM_QUALIFICATION_SERVER_GOMAXPROCS', '2'),
                                    'cpu_count': os.cpu_count(), 'samples_per_read_route': samples,
+                                   'review_rows_per_build': {name: len(page) for name, page in pages.items()},
                                    'measured_runs': RUNS, 'warmup_runs': 1, 'auth_mode': 'local',
                                    'interleaving': 'builds alternate request by request',
                                    'agent_actors_for_admission': POOL,

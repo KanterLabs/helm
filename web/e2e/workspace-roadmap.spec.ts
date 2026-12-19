@@ -56,11 +56,17 @@ test('a handoff remains discoverable after its check-in goes stale and acceptanc
   await page.getByRole('button', { name: 'Needs review', exact: true }).click();
   const row = page.locator('[data-review-task="' + card.id + '"]');
   await expect(row).toContainText('Inspect the keyboard trace');
-  await row.getByRole('button', { name: 'Review', exact: true }).click();
+  const review = row.getByRole('button', { name: 'Review ' + card.key, exact: true });
+  await review.click();
   await expect(row).toContainText('keyboard.trace');
-  await expect(row.getByRole('button', { name: 'Move task' })).toBeDisabled();
-  await expect(row.getByRole('button', { name: 'Release claim' })).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Move task', disabled: false })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'Accept and complete' })).toHaveCount(0);
   await capture(page, info, 'handoff-review');
+  await row.getByRole('button', { name: 'Release claim' }).click();
+  await expect.poll(async () => (await getJSON<{ claimed_by?: string }>(request, '/api/v1/tasks/' + card.id)).claimed_by).toBeFalsy();
+  await review.click();
+  await expect(row).not.toContainText('Held handoff');
+  await expect(row).toContainText('keyboard.trace');
   await row.getByRole('button', { name: 'Accept and complete' }).click();
   await expect
     .poll(async () => (await getJSON<{ completed_at?: string }>(request, '/api/v1/tasks/' + card.id)).completed_at)
@@ -205,8 +211,8 @@ test('review returns unclaimed work with feedback and exposes the released slot'
   await page.getByRole('button', { name: 'Needs review', exact: true }).click();
   await page.getByRole('combobox', { name: 'Review project' }).selectOption(p.id);
   const row = page.locator('[data-review-task="' + card.id + '"]');
-  await expect(row).toContainText('Unowned');
-  await row.getByRole('button', { name: 'Review', exact: true }).click();
+  await expect(row).toContainText('Unclaimed');
+  await row.getByRole('button', { name: 'Review ' + card.key, exact: true }).click();
   await row.getByText('Request changes', { exact: true }).click();
   const submit = row.getByRole('button', { name: 'Block and send feedback' });
   await expect(submit).toBeDisabled();
@@ -219,7 +225,7 @@ test('review returns unclaimed work with feedback and exposes the released slot'
   expect(comments.data.some((item) => item.body.includes('Include a keyboard trace.'))).toBeTruthy();
   await expect(row).toContainText('Blocked');
   await capture(page, info, 'review-returned');
-  await row.getByRole('button', { name: 'Review', exact: true }).click();
+  await row.getByRole('button', { name: 'Review ' + card.key, exact: true }).click();
   const ready = columns.find((c) => c.semantic_state === 'ready')!;
   await row.getByRole('combobox', { name: 'Move to' }).selectOption(ready.id);
   const move = page.waitForResponse(

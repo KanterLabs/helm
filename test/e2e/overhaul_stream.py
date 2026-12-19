@@ -29,7 +29,7 @@ class Stream(threading.Thread):
             self.reads += 1
             for row in rows:
                 self.cursor = max(self.cursor, int(row.get('cursor', 0)))
-                if row.get('task_id'):
+                if row.get('task_id') and row.get('type') == 'work.requested':
                     self.tasks.add(row['task_id'])
         return len(rows)
 
@@ -80,7 +80,8 @@ def connect(side):
 def visibility(side):
     """After a handoff the reviewer sees it: 5 s on a stream, 2 polls without."""
     def handoff():
-        work = side.world.admit('visible_' + uuid.uuid4().hex[:6], 'Synthetic visible handoff')
+        occurrence = uuid.uuid4().hex[:12]
+        work = side.world.admit('visible_' + occurrence, 'Synthetic visible handoff ' + occurrence)
         reply, _, _ = side.world.progress(work, 'handoff', route='handoff',
                                           extra={'intent': 'review', 'finish_condition': 'All synthetic checks pass'})
         assert reply.ok, f'handoff submission returned HTTP {reply.status} ({reply.code})'

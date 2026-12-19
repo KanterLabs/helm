@@ -174,7 +174,12 @@
     const expectedSession = sessionKey;
     if (!isLiveSession(expectedSession) || saving) return;
     if (!notification.read_at) await setNotificationRead(notification, true);
-    if (isLiveSession(expectedSession)) await onOpenNotification(notification);
+    if (!isLiveSession(expectedSession)) return;
+    if (notification.event_type === 'work.requested') {
+      open = false;
+      preferencesOpen = false;
+    }
+    await onOpenNotification(notification);
   }
 
   async function setNotificationRead(notification: Notification, read: boolean): Promise<void> {

@@ -87,7 +87,7 @@ class World:
         return {'receipts': len(self.ledger), 'from_builds': builds, 'differing': differing, 'row_changes': changed}
 
     # -- populated workspace -----------------------------------------------
-    def populate(self, url, build, *, tasks=40):
+    def populate(self, url, build, *, tasks=40, review_page=False):
         """Create the synthetic workspace through real HTTP on `build`."""
         self.url, self.build = url, build
         owner = Client(url)
@@ -123,7 +123,7 @@ class World:
                            {'title': 'Synthetic first', 'initial_checklist': ['One', 'Two'],
                             'release_id': release['id']}, expect=(201,)).json()
         second = self.write('dependent', 'owner', 'POST', '/projects/QUAL/tasks',
-                            {'title': 'Synthetic dependent', 'column_id': self.columns['ready'],
+                            {'title': 'Synthetic dependent', 'column_id': self.columns['blocked' if review_page else 'ready'],
                              'release_id': release['id'], 'assignee': self.people['reviewer']['id']},
                             expect=(201,)).json()
         self.ids.update(first=first['id'], second=second['id'])
@@ -131,6 +131,8 @@ class World:
                                {'prerequisite': first['key']}, version=second['version']).expect(200, 201)
         for index in range(max(0, tasks - 2)):
             state = ('backlog', 'ready', 'backlog', 'ready')[index % 4]
+            if review_page and index % 20 == 0:
+                state = 'blocked'
             body = {'title': f'Synthetic card {index + 1}', 'column_id': self.columns[state],
                     'priority': ('low', 'normal', 'high')[index % 3]}
             if index % 5 == 0:

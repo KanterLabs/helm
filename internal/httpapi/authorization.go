@@ -74,8 +74,7 @@ func (s *Server) authorizeWorkspace(w http.ResponseWriter, r *http.Request, iden
 	var err error
 	switch parts[0] {
 	case "projects":
-		project, e := s.Store.GetProject(r.Context(), parts[1])
-		projectID, err = project.ID, e
+		projectID, err = s.Store.ResolveProjectReference(r.Context(), parts[1])
 	case "tasks":
 		task, e := s.Store.ResolveTaskReference(r.Context(), parts[1])
 		if e != nil {

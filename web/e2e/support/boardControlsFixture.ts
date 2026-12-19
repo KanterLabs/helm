@@ -49,6 +49,6 @@ export async function fixture(request: APIRequestContext) {
 }
 
 export async function tasksFor(request: APIRequestContext, project: Project) {
-  const response = await json<Collection<Task>>(await request.get(`/api/v1/projects/${project.id}/tasks?limit=100`));
+  const response = await json<Collection<Task & { work_status: { server_time: string } }>>(await request.get(`/api/v1/projects/${project.id}/tasks?limit=100`));
   return response.data;
 }

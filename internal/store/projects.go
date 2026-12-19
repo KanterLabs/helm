@@ -210,9 +210,24 @@ func deriveKey(name string) string {
 	return b.String()
 }
 
+const projectByReference = ` WHERE id = ? OR slug = ? OR key = ? LIMIT 1`
+
+// ResolveProjectReference uses the same id, slug and key lookup as GetProject.
+// Scope checks and admission need the id without counting the entire board.
+func (s *Store) ResolveProjectReference(ctx context.Context, reference string) (string, error) {
+	reference = strings.TrimSpace(reference)
+	var id string
+	err := s.sql().QueryRowContext(ctx, `SELECT id FROM projects`+projectByReference,
+		reference, strings.ToLower(reference), strings.ToUpper(reference)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", notFound("project not found")
+	}
+	return id, err
+}
+
 func (s *Store) GetProject(ctx context.Context, reference string) (Project, error) {
 	reference = strings.TrimSpace(reference)
-	row := s.sql().QueryRowContext(ctx, projectSelectWithCounts+` WHERE id = ? OR slug = ? OR key = ? LIMIT 1`, now(), reference, strings.ToLower(reference), strings.ToUpper(reference))
+	row := s.sql().QueryRowContext(ctx, projectSelectWithCounts+projectByReference, now(), reference, strings.ToLower(reference), strings.ToUpper(reference))
 	p, err := scanProject(row, true)
 	p.CapacityConfigurable = ConfigurableCapacityEnabled(ctx)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -161,12 +161,10 @@ func (p *workProjectionRow) apply(ctx context.Context, t *Task, at time.Time) er
 		} else if p.assigneeKind != "human" {
 			status.Reason = "unclaimed"
 		}
-		if status.Request == nil && aw != nil && !p.handled && (aw.State == "waiting" || aw.State == "handoff") {
-			if aw.State == "waiting" {
-				status.Reason = "waiting"
-			} else {
-				status.Reason = "legacy_handoff"
-			}
+		// A legacy release leaves the evidence available for review, but
+		// there is no longer a held claim to recover or convert.
+		if status.Request == nil && aw != nil && !p.handled && aw.State == "waiting" {
+			status.Reason = "waiting"
 		}
 	}
 	if status.Reason != "idle" {

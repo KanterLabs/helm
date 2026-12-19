@@ -128,3 +128,10 @@ state; no lane, live database, registry or deployment is contacted.
 33. **A review is visible only after a manual reload.** After a submission the
     reviewer must see the request within 5 seconds on a connected stream, or
     within two 15-second polls after reconnecting. Polls are counted.
+34. **Identical databases yield different review work.** The old server omits
+    a Ready card with an unmet dependency. Comparing its empty response to a
+    populated page times different operations. Include a page of blocked cards
+    with a dependency and check the same IDs on each server before timing.
+35. **An unrelated event looks like a fast handoff.** Only a work.requested
+    event for this task counts. Use distinct titles for the stream and polling
+    submissions in case the preceding admissions exhausted the Ready queue.

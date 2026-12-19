@@ -75,7 +75,7 @@ def relay(target):
                     return
                 if self.path.endswith("/tasks") and self.command == "POST":
                     journal.creates.append((self.headers["Idempotency-Key"], body, result.status))
-                    if len(journal.creates) == 1:
+                    if result.status == 201 and sum(row[2] == 201 for row in journal.creates) == 1:
                         self.close_connection = True  # discard the committed receipt
                         return
                 if self.path.endswith("/handoff"):
@@ -86,6 +86,8 @@ def relay(target):
                         return
                 self.send_response_only(result.status)
                 self.send_header("Date", result.headers["Date"])
+                if "Retry-After" in result.headers:
+                    self.send_header("Retry-After", result.headers["Retry-After"])
                 self.end_headers()
                 self.wfile.write(payload)
 
@@ -272,14 +274,18 @@ def exercise(fixture, package, root, current):
             assert before[field] == muted[field]
         draft = ("backlog", "--project", "CLI", "--goal", "Isolated replay",
                  "--operation-id", str(uuid.uuid4()), "--title")
-        created = run(*draft, "Original draft")
-        assert len(log.creates) == 2 and log.creates[0] == log.creates[1]
-        assert run(*draft, "Changed draft", fails=True)["status"] == 409
-        assert run(*draft, "Original draft")["task"]["id"] == created["task"]["id"]
+        # Start with an unused actor budget. A 429 from the earlier lease
+        # exercises would otherwise consume a retry before the lost reply.
+        writer = Client(package, root, url, fixture.token(fixture.agent("Draft fixture", [project]), [project]))
+        created = writer.invoke(*draft, "Original draft")
+        assert len(log.creates) == 2 and log.creates[0] == log.creates[1] and log.creates[0][2] == 201
+        assert writer.invoke(*draft, "Changed draft", fails=True)["status"] == 409
+        assert writer.invoke(*draft, "Original draft")["task"]["id"] == created["task"]["id"]
         assert sum("draft" in row["title"] for row in fixture.snapshot(project)["tasks"]) == 1
         log.creates.clear()
-        bug = run("bug", "report", "--project", "CLI", "--title", "Bug receipt", "--actual-behavior", "Test fixture")
-        assert bug["task"]["kind"] == "bug" and len(log.creates) == 2 and log.creates[0] == log.creates[1]
+        bug = writer.invoke("bug", "report", "--project", "CLI", "--title", "Bug receipt", "--actual-behavior", "Test fixture")
+        assert bug["task"]["kind"] == "bug" and len(log.creates) == 2
+        assert log.creates[0] == log.creates[1] and log.creates[0][2] == 201
         over = fixture.project("FULL")
         update = dict(active_task_limit=15, capacity_reason="Synthetic surge")
         high = fixture.call("PATCH", "/projects/FULL", update, version=over["version"]).expect(200)
