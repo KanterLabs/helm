@@ -89,6 +89,14 @@ after a release and inspect the `verified.json` artifacts. These backups have
 no automatic deletion policy; monitor disk usage and archive them separately.
 Retain copies off the application host for host-loss recovery.
 
+Deploy the matching `backup.py` on the app host before taking the pre-upgrade
+snapshot. It omits the four temporary command links that Codex regenerates
+under its per-user `tmp/arg0` directories. It preserves regular files and
+refuses other links or special files. Older snapshots can have a valid
+checksum and still contain links that strict restore rejects. Run
+`restore_attachments.py` against a fresh isolated directory to verify
+recoverability. Keep the original snapshots and the restore checks intact.
+
 Connected GitHub features are retired; only offline GitHub/Gitea PR URL links
 remain, without credentials. Preserve historical data, remove
 its runtime settings/credentials, and keep retained private source evidence

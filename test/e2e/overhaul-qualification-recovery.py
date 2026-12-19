@@ -199,11 +199,30 @@ def run(stages, baseline, scratch, evidence, *, tasks, snapshot):
         with source.serve(baseline, label='source') as url:
             world.populate(url, 'baseline', tasks=tasks)
             state['matrix'] = world.expected_authorization(world.authorization())
+            homes = ('codex-users', 'data/codex-users')
+            helpers = ('applypatch', 'apply_patch', 'codex-execve-wrapper', 'codex-linux-sandbox')
+            folders = [source.data / h / 'synthetic/tmp/arg0/run' for h in homes]
+            for folder in folders:
+                folder.mkdir(parents=True)
+                (folder / 'keep').write_bytes(b'ordinary file')
             state['runtime'] = source.runtime_digests()
+            for folder in folders:
+                for helper in helpers:
+                    (folder / helper).symlink_to('/usr/local/bin/codex')
             assert (source.data / 'roadmap.db-wal').exists(), 'the source was not running with an open WAL'
             started = time.perf_counter()
             state['mode'] = lane_backup(source, 'qualification', image, mode)
             backup_seconds = time.perf_counter() - started
+            unexpected = folders[0] / 'apply_patch'
+            unexpected.unlink()
+            unexpected.symlink_to('/unexpected')
+            try:
+                lane_backup(source, 'unsafe-link', image, mode)
+            except AssertionError as exc:
+                assert 'exited 1' in str(exc), str(exc)
+                assert not (source.root / 'backups/unsafe-link/verified.json').exists()
+            else:
+                raise AssertionError('a backup with an unexpected symlink was marked verified')
             # Written after the snapshot: must be absent from the recovered copy.
             late = world.who('owner').call('POST', f"/tasks/{world.ids['first']}/comments",
                                            {'body': 'Synthetic post-backup note'}).expect(201)
@@ -215,12 +234,18 @@ def run(stages, baseline, scratch, evidence, *, tasks, snapshot):
         receipt = json.loads((snapshot / 'verified.json').read_text())
         assert receipt['integrity'] == 'ok' and receipt['foreign_keys'] == 'ok', 'backup receipt is not clean'
         manifest = json.loads((snapshot / 'attachments.json').read_text())
+        with tarfile.open(snapshot / 'runtime.tar.gz') as archive:
+            for folder in folders:
+                path = folder.relative_to(source.root)
+                assert archive.extractfile(str(path / 'keep')).read() == b'ordinary file'
+                assert all(str(path / h) not in archive.getnames() for h in helpers)
         ready = {item['id'] for item in manifest['objects']}
         assert ready == set(world.attachments), 'the manifest does not cover every ready original, staged included'
         state['facts'] = W.healthy(W.facts(snapshot / 'roadmap.db'))
         state['source_digests'] = tree_digests(snapshot)
         size = sum(path.stat().st_size for path in (snapshot / 'attachments').rglob('*') if path.is_file())
-        return {'snapshot_mode': state['mode'], 'degraded': 'DEGRADED' in state['mode'],
+        return {'omitted_runtime_links': len(folders) * len(helpers), 'unsafe_link_refused': True,
+                'snapshot_mode': state['mode'], 'degraded': 'DEGRADED' in state['mode'],
                 'backup_seconds': round(backup_seconds, 3), 'receipt_format': receipt['format'],
                 'gc_pin': receipt['gc_pin'], 'attachment_objects': receipt['attachment_objects'],
                 'attachment_bytes': size, 'database_bytes': (snapshot / 'roadmap.db').stat().st_size,

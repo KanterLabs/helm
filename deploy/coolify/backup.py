@@ -22,6 +22,18 @@ def check_database(db):
         raise ValueError('backup relationships failed')
 
 
+def runtime_member(member):
+    """Keep only restorable entries. Never follow temporary CLI wrappers."""
+    if member.isfile() or member.isdir():
+        return member
+    if (member.issym() and member.linkname == '/usr/local/bin/codex'
+            and re.fullmatch(r'data/(?:data/)?codex-users/[^/]+/tmp/arg0/[^/]+/'
+                             r'(?:applypatch|apply_patch|codex-execve-wrapper|codex-linux-sandbox)',
+                             member.name)):
+        return None
+    raise ValueError('unsupported runtime archive member')
+
+
 def backup_lane(base, lane, stamp, container_image=None):
     root = base / lane
     attachment_root = root / 'data/attachments'
@@ -38,10 +50,10 @@ def backup_lane(base, lane, stamp, container_image=None):
             manifest = attachment_backup.capture(backup, attachment_root, destination)
         # Root-only private runtime material retains the pre-attachment format.
         with tarfile.open(destination / 'runtime.tar.gz', 'w:gz') as archive:
-            archive.add(root / 'config', arcname='config')
+            archive.add(root / 'config', arcname='config', filter=runtime_member)
             for name in ('data/codex-users', 'data/data/codex-users', 'data/public-endpoints'):
                 if (root / name).exists():
-                    archive.add(root / name, arcname=name)
+                    archive.add(root / name, arcname=name, filter=runtime_member)
         hashes = {name: attachment_backup.digest(destination / name)
                   for name in ('roadmap.db', 'runtime.tar.gz', 'attachments.json')}
         receipt = {'format': 2, 'lane': lane, 'timestamp': stamp, 'integrity': 'ok',

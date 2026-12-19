@@ -24,7 +24,11 @@ state; no lane, live database, registry or deployment is contacted.
    `checksum_mismatch`, not an `ok` report.
 5. **The runtime archive is incomplete or unsafe.** Configuration, per-user
    runtime homes and public-endpoint material must round-trip byte for byte.
-   A member outside the allowed roots must be rejected.
+   A member outside the allowed roots must be rejected. Codex can leave
+   disposable command symlinks under each runtime home's tmp/arg0 directory.
+   Backing them up makes strict restore fail. Following them can copy an
+   executable into the archive. Test both runtime layouts and keep adjacent
+   regular files. An unexpected link must never get a verified receipt.
 6. **Restored rows no longer relate.** `integrity_check` and
    `foreign_key_check` must be clean and the identity and relationship digests
    must equal the source's: projects, columns, tasks and their numbers, release
