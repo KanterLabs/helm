@@ -108,12 +108,20 @@ test('real: owner creates, grants, edits, disables and reactivates a member from
 
   await editor.getByRole('checkbox', { name: beta.name }).uncheck();
   await expect(editor).toContainText('No projects selected');
-  const [revoke] = await Promise.all([
-    page.waitForRequest((request) => request.method() === 'PATCH'),
+  // The draft hint already contains “No projects” inside the same list item.
+  // Only the saved summary and the completed PATCH establish revocation.
+  const access = memberRow(page, member.email).getByText(/^(?:1 project|No projects) · Last active/);
+  await expect(access).toContainText('1 project');
+  const [saved] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === 'PATCH'
+      && isPath(response.url(), `/api/v1/members/${createdBody.id}`)),
     editor.getByRole('button', { name: 'Save changes' }).click()
   ]);
+  const revoke = saved.request();
   expect(revoke.postDataJSON()).toEqual({ project_ids: [] });
-  await expect(memberRow(page, member.email)).toContainText('No projects');
+  expect(saved.status()).toBe(200);
+  expect((await saved.json()).project_ids ?? []).toEqual([]);
+  await expect(access).toContainText('No projects');
   expect(await visibleProjectIds(memberContext)).toEqual([]);
   expect(await workspaceContext()).toEqual({columns: [], focus: []});
   for (const section of ['health','dependencies','recap','history']) {
